@@ -79,6 +79,12 @@ class APIBase {
     otp_account: TOptionsAccount | null = null;
     // Why the last OTP connection attempt failed, for showing the user.
     otp_error: string | null = null;
+    private otp_connection_generation = 0;
+    private otp_connection_in_flight: {
+        account_id: string | undefined;
+        generation: number;
+        promise: Promise<boolean>;
+    } | null = null;
 
     // Single mutable slot (not an accumulating event list) for "something wants to
     // know when subscriptions have just been restored after a reconnect". Kept as
@@ -100,7 +106,29 @@ class APIBase {
     // authorizeAndSubscribe() re-running, but nothing tracked *what* was active
     // before the disconnect in order to restore it deliberately/in order/exactly
     // once.
-    subscription_manager = new SubscriptionManager(request => doUntilDone(() => this.api?.send(request), [], this));
+    subscription_manager = new SubscriptionManager(request => {
+        const api = this.api;
+        return doUntilDone(
+            () => {
+                if (!api || api !== this.api) {
+                    return Promise.reject({
+                        error: {
+                            code: 'ConnectionChanged',
+                            message: 'The trading connection changed while restoring subscriptions.',
+                        },
+                    });
+                }
+                // The SDK mutates its argument with a req_id. Every retry must
+                // obtain a fresh ID on this socket, without changing the saved
+                // subscription template or migrating to another account.
+                const next_request = { ...request };
+                delete next_request.req_id;
+                return api.send(next_request);
+            },
+            [],
+            this
+        );
+    });
 
     unsubscribeAllSubscriptions = () => {
         this.current_auth_subscriptions?.forEach(subscription_promise => {
@@ -349,11 +377,40 @@ class APIBase {
      * account_list/country/scopes have no OAuth/REST equivalent available
      * yet and are intentionally left unset rather than guessed at.
      */
-    async initOtpConnection(preferred_account_id = getStoredSelectedAccountId()): Promise<boolean> {
+    initOtpConnection(preferred_account_id = getStoredSelectedAccountId()): Promise<boolean> {
+        const pending = this.otp_connection_in_flight;
+        if (pending && pending.account_id === preferred_account_id) return pending.promise;
+
+        // The header, bootstrap and a trade click can all request a connection.
+        // Share the same account's pending work; a newer account choice makes
+        // all older work stale, even if its REST call finishes later.
+        const generation = ++this.otp_connection_generation;
+        const promise = this.initializeOtpConnection(preferred_account_id, generation).finally(() => {
+            if (this.otp_connection_in_flight?.generation === generation) {
+                this.otp_connection_in_flight = null;
+            }
+        });
+        this.otp_connection_in_flight = { account_id: preferred_account_id, generation, promise };
+        return promise;
+    }
+
+    private async initializeOtpConnection(
+        preferred_account_id: string | undefined,
+        generation: number
+    ): Promise<boolean> {
+        const isCurrent = () => generation === this.otp_connection_generation;
+        let connected_api: TApiBaseApi | null = null;
         try {
             const result = await createOtpConnection(preferred_account_id);
+            if (!isCurrent()) {
+                // This socket has never been attached to the manager. Nobody
+                // else owns its cleanup, and its account is no longer wanted.
+                result.api.disconnect();
+                return false;
+            }
             this.connection_manager.attach(result.api);
             this.api = this.connection_manager.api;
+            connected_api = this.api;
             this.token = '';
             this.account_id = result.account.account_id;
             this.account_info = {
@@ -374,6 +431,7 @@ class APIBase {
             }
 
             await this.subscribe();
+            if (!isCurrent() || this.api !== connected_api) return false;
             this.connection_manager.setState(CONNECTION_STATE.READY);
             this.reconnected_callback?.();
             wsLog('Connection', 'initOtpConnection() ready', {
@@ -382,6 +440,7 @@ class APIBase {
             });
             return true;
         } catch (e) {
+            if (!isCurrent() || (connected_api && this.api !== connected_api)) return false;
             wsLog('Connection', 'initOtpConnection() failed', e);
             // Kept so the reason can be shown to the user rather than only
             // written to the console. Every failure here ends with the Run

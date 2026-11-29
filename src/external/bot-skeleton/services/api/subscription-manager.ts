@@ -27,6 +27,15 @@ type TSubscriptionEntry = {
  */
 const REQUEST_TIMEOUT_MS = 10000;
 
+// DerivAPIBasic adds req_id to the object passed to send(). Those IDs belong
+// to one API instance; replaying them after reconnect can collide with a new
+// price/buy request. Keep the saved template separate from each SDK request.
+const freshRequest = (request: TSubscriptionRequest): TSubscriptionRequest => {
+    const fresh = { ...request };
+    delete fresh.req_id;
+    return fresh;
+};
+
 /**
  * Tracks which server-side subscriptions SHOULD be active right now (balance,
  * transaction, proposal_open_contract - the ones api-base.ts owns), so they can be:
@@ -65,7 +74,7 @@ export default class SubscriptionManager {
         const timed_out = Symbol('timed_out');
         try {
             const response = await Promise.race([
-                this.send(request),
+                this.send(freshRequest(request)),
                 new Promise<typeof timed_out>(resolve => {
                     timer = setTimeout(() => resolve(timed_out), REQUEST_TIMEOUT_MS);
                 }),
@@ -95,9 +104,10 @@ export default class SubscriptionManager {
         }
 
         wsLog('Subscription', `Subscribing: ${key}`, request);
-        this.entries.set(key, { key, request, subscription_id: null });
+        const template = freshRequest(request);
+        this.entries.set(key, { key, request: template, subscription_id: null });
 
-        const response = await this.sendBounded(key, request);
+        const response = await this.sendBounded(key, template);
         const entry = this.entries.get(key);
         if (entry) entry.subscription_id = response?.subscription?.id ?? null;
         return entry;

@@ -90,6 +90,19 @@ const PRICE_TIMEOUT_MS = 15000;
 const BUY_TIMEOUT_MS = 20000;
 
 class TimeoutError extends Error {}
+class ConnectionClosedError extends Error {}
+
+type TTradingConnection = {
+    api: typeof api_base.api;
+    account_id: string;
+    selected_account_id?: string;
+};
+
+type TTradingSocket = {
+    readyState: number;
+    addEventListener: (event: string, callback: () => void) => void;
+    removeEventListener: (event: string, callback: () => void) => void;
+};
 
 /**
  * What Deriv answers these two requests with. Only the fields this file reads
@@ -116,17 +129,30 @@ const SELL_TIMEOUT_MS = 20000;
  * answer is invented: on timeout this rejects with a TimeoutError carrying the
  * caller's message, and a real failure is passed through untouched.
  */
-const withTimeout = <T>(work: Promise<unknown>, ms: number, message: string): Promise<T> =>
+const withTimeout = <T>(work: Promise<unknown>, ms: number, message: string, socket?: TTradingSocket): Promise<T> =>
     new Promise<T>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new TimeoutError(message)), ms);
+        const cleanup = () => {
+            clearTimeout(timer);
+            socket?.removeEventListener('close', onClose);
+        };
+        const onClose = () => {
+            cleanup();
+            reject(new ConnectionClosedError('The Deriv trading connection closed while waiting for a response.'));
+        };
+        const timer = setTimeout(() => {
+            cleanup();
+            reject(new TimeoutError(message));
+        }, ms);
+        socket?.addEventListener('close', onClose);
+        if (socket && socket.readyState !== 1) onClose();
         work.then(
             value => {
-                clearTimeout(timer);
+                cleanup();
                 // The one cast: what the socket sent, named by the caller.
                 resolve(value as T);
             },
             error => {
-                clearTimeout(timer);
+                cleanup();
                 reject(error);
             }
         );
@@ -137,8 +163,13 @@ const useManualTrade = () => {
     const [is_placing, setIsPlacing] = useState(false);
     const [is_selling, setIsSelling] = useState(false);
     const [pending_count, setPendingCount] = useState(0);
-    const [batch_progress, setBatchProgress] = useState<{ attempted: number; requested: number; opened: number } | null>(null);
+    const [batch_progress, setBatchProgress] = useState<{
+        attempted: number;
+        requested: number;
+        opened: number;
+    } | null>(null);
     const last_trade_error = useRef<string | null>(null);
+    const batch_in_progress = useRef(false);
     const stop_batch_for_rate_limit = useRef(false);
     const [error_message, setErrorMessage] = useState<string | null>(null);
     const [trade_stage, setTradeStage] = useState<string | null>(null);
@@ -148,6 +179,30 @@ const useManualTrade = () => {
     // current set, not the set that existed when it was registered.
     const open_contracts = useRef(new Map<number, ReturnType<typeof setTimeout>>());
     const is_mounted = useRef(true);
+
+    // A quote belongs to one connection and account. Never carry it across a
+    // reconnect or an account selection change, including within one batch.
+    const assertCurrentConnection = useCallback(
+        (connection: TTradingConnection) => {
+            if (!is_mounted.current) throw new Error('Trading page closed. No further orders were sent.');
+            if (
+                api_base.api !== connection.api ||
+                api_base.account_id !== connection.account_id ||
+                oauth_session?.selected_account_id !== connection.selected_account_id ||
+                (api_base.is_otp_transport &&
+                    connection.selected_account_id &&
+                    connection.account_id !== connection.selected_account_id)
+            ) {
+                throw new Error(
+                    'The trading account or connection changed. No further orders were sent. Check the selected account before trying again.'
+                );
+            }
+            if (!connection.api || !api_base.is_authorized || connection.api.connection?.readyState !== 1) {
+                throw new Error('The Deriv trading connection is not ready. No further orders were sent.');
+            }
+        },
+        [oauth_session]
+    );
 
     // The run panel only listens for bot events while a bot is running, so
     // this page registers them for as long as it is on screen. Deliberately
@@ -318,12 +373,16 @@ const useManualTrade = () => {
             const response = await withTimeout<{ balance?: { currency?: string }; error?: TApiError['error'] }>(
                 ready_api.send({ balance: 1 }),
                 8000,
-                'Deriv did not respond to the account check.'
+                'Deriv did not respond to the account check.',
+                ready_api.connection
             );
             const reason = readError(response);
             if (reason) return `Deriv trading-account check failed: ${reason}`;
             if (!response?.balance) {
                 return 'Deriv did not return an account balance on the trading connection. No orders were sent.';
+            }
+            if (api_base.api !== ready_api) {
+                return 'The trading connection changed during the account check. No orders were sent. Try again once it reconnects.';
             }
         } catch (err) {
             return `Deriv trading-account check failed: ${readError(err) ?? 'request failed'}`;
@@ -349,19 +408,16 @@ const useManualTrade = () => {
                 payout_per_point,
                 limit_order,
             }: TPlaceTradeParams,
-            on_contract?: (contract_id: number) => void
+            on_contract?: (contract_id: number) => void,
+            connection: TTradingConnection = {
+                api: api_base.api,
+                account_id: api_base.account_id,
+                selected_account_id: oauth_session?.selected_account_id,
+            }
         ) => {
-            const api = api_base.api;
-            if (!api) {
-                setErrorMessage('Not connected to Deriv yet.');
-                return false;
-            }
-            if (!api_base.is_authorized) {
-                setErrorMessage('Log in to place trades.');
-                return false;
-            }
-
             try {
+                assertCurrentConnection(connection);
+                const api = connection.api!;
                 const currency = (api_base.account_info as { currency?: string })?.currency || 'USD';
                 if (is_mounted.current) setTradeStage(`Requesting price for ${contract_type} on ${symbol}…`);
                 const proposal_request: Record<string, unknown> = {
@@ -373,7 +429,7 @@ const useManualTrade = () => {
                     ...(duration !== undefined ? { duration, duration_unit } : {}),
                     ...(api_base.is_otp_transport ? { underlying_symbol: symbol } : { symbol }),
                 };
-                if (barrier !== undefined) proposal_request.barrier = barrier;
+                if (barrier !== undefined) proposal_request.barrier = String(barrier);
                 if (multiplier !== undefined) proposal_request.multiplier = multiplier;
                 if (growth_rate !== undefined) proposal_request.growth_rate = growth_rate;
                 if (payout_per_point !== undefined) proposal_request.payout_per_point = payout_per_point;
@@ -384,37 +440,45 @@ const useManualTrade = () => {
                 const proposal_response = await withTimeout<TProposalReply>(
                     api.send(proposal_request),
                     PRICE_TIMEOUT_MS,
-                    'Deriv did not answer the price request in time. Nothing was bought - check your connection and try again.'
+                    'The price request was not answered in time. No purchase request was sent.',
+                    api.connection
                 );
                 if (readError(proposal_response)) {
-                    throw new Error(`Proposal rejected for ${contract_type} on ${symbol}: ${readError(proposal_response)}`);
+                    throw new Error(
+                        `Proposal rejected for ${contract_type} on ${symbol}: ${readError(proposal_response)}`
+                    );
                 }
 
                 const proposal = proposal_response.proposal;
                 if (!proposal?.id) {
-                    throw new Error(`Deriv returned no proposal ID for ${contract_type} on ${symbol}. No contract was purchased.`);
+                    throw new Error(
+                        `Deriv returned no proposal ID for ${contract_type} on ${symbol}. No contract was purchased.`
+                    );
                 }
                 const price = Number(proposal.ask_price);
                 if (!Number.isFinite(price) || price <= 0) {
                     throw new Error('Deriv returned no valid ask price. No contract was purchased.');
                 }
 
+                assertCurrentConnection(connection);
                 if (is_mounted.current) setTradeStage(`Price received. Purchasing ${contract_type}…`);
                 let buy_response: TBuyReply;
                 try {
                     buy_response = await withTimeout<TBuyReply>(
                         api.send({ buy: proposal.id, price }),
                         BUY_TIMEOUT_MS,
-                        'The purchase was not confirmed in time.'
+                        'The purchase was not confirmed in time.',
+                        api.connection
                     );
                 } catch (thrown) {
                     // A buy that goes unanswered is not the same as a buy that
                     // failed - it may well have been taken. So nothing is
                     // retried and nothing is claimed either way: the press ends,
                     // and the trader is told to look before pressing again.
-                    if (thrown instanceof TimeoutError) {
+                    if (thrown instanceof TimeoutError || thrown instanceof ConnectionClosedError) {
                         const unconfirmed =
-                            'Deriv did not confirm the purchase in time. It may still have been placed - check your open positions before buying again.';
+                            'Deriv did not confirm the purchase. It may still have been placed - check your open positions before buying again.';
+                        last_trade_error.current = unconfirmed;
                         if (is_mounted.current) setErrorMessage(unconfirmed);
                         globalObserver.emit('ui.log.error', unconfirmed);
                         return false;
@@ -428,8 +492,12 @@ const useManualTrade = () => {
                 const buy = buy_response.buy;
                 // Deriv answers a successful buy with the contract; anything
                 // else is surfaced rather than carried on with as a NaN id.
-                if (!buy?.contract_id) throw new Error('The purchase came back without a contract.');
-                const contract_id = Number(buy.contract_id);
+                const contract_id = Number(buy?.contract_id);
+                if (!buy || !Number.isSafeInteger(contract_id) || contract_id <= 0) {
+                    throw new Error(
+                        'The purchase response did not contain a valid contract ID. Check your open positions before buying again.'
+                    );
+                }
 
                 // The contract runs for `duration` ticks; give the stream that
                 // long plus a grace period, then ask for the contract directly
@@ -480,7 +548,7 @@ const useManualTrade = () => {
                 return false;
             }
         },
-        [settle]
+        [settle, assertCurrentConnection, oauth_session]
     );
 
     /**
@@ -492,11 +560,19 @@ const useManualTrade = () => {
      */
     const placeTrades = useCallback(
         async (params: TPlaceTradeParams, count: number, on_contract?: (contract_id: number) => void) => {
-            const attempts = Math.floor(count);
-            if (!Number.isFinite(attempts) || attempts < 1 || !Number.isFinite(params.stake) || params.stake <= 0) {
+            if (batch_in_progress.current) return 0;
+            const attempts = count;
+            if (
+                !Number.isSafeInteger(attempts) ||
+                attempts < 1 ||
+                !Number.isFinite(params.stake) ||
+                params.stake <= 0
+            ) {
                 if (is_mounted.current) setErrorMessage('Enter a positive stake and a whole-number trade count.');
                 return 0;
             }
+            batch_in_progress.current = true;
+            const selected_account_id = oauth_session?.selected_account_id;
             setIsPlacing(true);
             setTradeStage('Checking Deriv trading-account connection…');
             setBatchProgress({ attempted: 0, requested: attempts, opened: 0 });
@@ -517,10 +593,15 @@ const useManualTrade = () => {
                     setTradeStage('Trading account verified. Preparing first proposal…');
                 }
                 let opened = 0;
+                const connection: TTradingConnection = {
+                    api: api_base.api,
+                    account_id: api_base.account_id,
+                    selected_account_id,
+                };
                 let consecutiveFailures = 0;
                 for (let i = 0; i < attempts; i += 1) {
                     if (stop_batch_for_rate_limit.current || !is_mounted.current) break;
-                    const placed = await placeTrade(params, on_contract);
+                    const placed = await placeTrade(params, on_contract, connection);
                     if (placed) {
                         opened += 1;
                         consecutiveFailures = 0;
@@ -534,23 +615,32 @@ const useManualTrade = () => {
                     if (
                         stop_batch_for_rate_limit.current ||
                         consecutiveFailures >= 1 ||
-                        /timed out|not confirmed|no proposal|no valid ask price|invalid contract|not authorized|insufficient/i.test(reason)
-                    ) break;
+                        /timed out|not confirmed|no proposal|no valid ask price|invalid contract|not authorized|insufficient/i.test(
+                            reason
+                        )
+                    )
+                        break;
                     if (i < attempts - 1) await new Promise<void>(resolve => setTimeout(resolve, 250));
                 }
                 if (is_mounted.current && opened < attempts && !last_trade_error.current) {
-                    setErrorMessage(`Only ${opened} of ${attempts} contracts opened. Check the account and selected market.`);
+                    setErrorMessage(
+                        `Only ${opened} of ${attempts} contracts opened. Check the account and selected market.`
+                    );
                 }
                 if (stop_batch_for_rate_limit.current && is_mounted.current) {
-                    setErrorMessage(`Deriv rate-limited the batch. ${opened} of ${attempts} contracts opened. Wait before trying another batch.`);
+                    setErrorMessage(
+                        `Deriv rate-limited the batch. ${opened} of ${attempts} contracts opened. Wait before trying another batch.`
+                    );
                 }
-                if (is_mounted.current) setTradeStage(opened ? `${opened} confirmed purchase(s)` : 'No purchases confirmed');
+                if (is_mounted.current)
+                    setTradeStage(opened ? `${opened} confirmed purchase(s)` : 'No purchases confirmed');
                 return opened;
             } finally {
+                batch_in_progress.current = false;
                 if (is_mounted.current) setIsPlacing(false);
             }
         },
-        [placeTrade, prepareConnection]
+        [placeTrade, prepareConnection, oauth_session]
     );
 
     /**
@@ -610,7 +700,17 @@ const useManualTrade = () => {
         [prepareConnection]
     );
 
-    return { error_message, trade_stage, is_placing, is_selling, pending_count, batch_progress, placeTrade, placeTrades, sellContract };
+    return {
+        error_message,
+        trade_stage,
+        is_placing,
+        is_selling,
+        pending_count,
+        batch_progress,
+        placeTrade,
+        placeTrades,
+        sellContract,
+    };
 };
 
 export default useManualTrade;

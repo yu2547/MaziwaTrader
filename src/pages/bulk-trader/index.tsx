@@ -299,10 +299,14 @@ const BulkTraderPage = observer(() => {
             requested
         );
         const labels: Record<string, string> = {
-            DIGITEVEN: 'EVEN', DIGITODD: 'ODD',
-            DIGITOVER: 'OVER', DIGITUNDER: 'UNDER',
-            DIGITMATCH: 'MATCHES', DIGITDIFF: 'DIFFERS',
-            CALL: 'RISE', PUT: 'FALL',
+            DIGITEVEN: 'EVEN',
+            DIGITODD: 'ODD',
+            DIGITOVER: 'OVER',
+            DIGITUNDER: 'UNDER',
+            DIGITMATCH: 'MATCHES',
+            DIGITDIFF: 'DIFFERS',
+            CALL: 'RISE',
+            PUT: 'FALL',
         };
         setLastBatch({ requested, opened, contract: labels[contract_type] ?? contract_type });
     };
@@ -446,7 +450,7 @@ const BulkTraderPage = observer(() => {
                                     : ''
                             }`
                           : last_batch
-                            ? localize('No contracts placed. See the error below.')
+                            ? localize('No purchases confirmed. See the error below.')
                             : ''}
                 </div>
 
@@ -455,7 +459,11 @@ const BulkTraderPage = observer(() => {
                         {trade.trade_stage}
                     </div>
                 )}
-                {trade.error_message && <div className='mw-bulk-trader__error' role='alert'>{trade.error_message}</div>}
+                {trade.error_message && (
+                    <div className='mw-bulk-trader__error' role='alert'>
+                        {trade.error_message}
+                    </div>
+                )}
             </div>
         </div>
     );
