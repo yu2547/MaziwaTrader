@@ -147,6 +147,23 @@
         white-space: nowrap;
     }
 
+    // Match the reference only for a confirmed real-account USD balance.
+    // Leave the demo amount, conversion reference and connection messages alone.
+    &__balance--real-usd {
+        .mw-premium-nav__balance-number,
+        .mw-premium-nav__balance-currency {
+            color: #2fa9a6;
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 1.6rem;
+            font-weight: 700;
+            line-height: 1.2;
+
+            @media (width <= 768px) {
+                font-size: 1.4rem;
+            }
+        }
+    }
+
     &__balance-caret {
         display: inline-flex;
         align-items: center;

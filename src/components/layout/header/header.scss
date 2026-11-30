@@ -420,3 +420,22 @@ body.theme--light .mw-premium-nav {
     background-color: #eafbf2 !important;
     background-image: none !important;
 }
+
+
+// Real-account USD amount in the classic header (the OAuth header has its
+// own equivalent rule). Keep the account menu, icons and demo styling intact.
+.app-header__balance-pill--real-usd {
+    .deriv-account-switcher__button .deriv-account-switcher__balance,
+    .deriv-account-switcher__button .deriv-account-switcher__balance span,
+    .acc-info .acc-info__balance {
+        color: #2fa9a6 !important;
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: 1.6rem;
+        font-weight: 700;
+        line-height: 1.2;
+
+        @media (width <= 768px) {
+            font-size: 1.4rem;
+        }
+    }
+}

@@ -287,7 +287,7 @@ const OAuthFlatNav = observer(() => {
                 <div className='mw-premium-nav__account' ref={panel_ref}>
                     <button
                         type='button'
-                        className='mw-premium-nav__balance'
+                        className={`mw-premium-nav__balance${oauth_session.account_type === 'real' && has_balance && balance_currency === 'USD' ? ' mw-premium-nav__balance--real-usd' : ''}`}
                         onClick={() => setIsPanelOpen(prev => !prev)}
                         aria-expanded={is_panel_open}
                         aria-label={localize('Account menu')}

@@ -95,7 +95,11 @@ const AppHeader = observer(({ isAuthenticating }: TAppHeaderProps) => {
                             </Button>
                         ))}
 
-                    <div className='app-header__balance-pill'>
+                    <div
+                        className={clsx('app-header__balance-pill', {
+                            'app-header__balance-pill--real-usd': is_virtual === false && currency === 'USD',
+                        })}
+                    >
                         <AccountSwitcher activeAccount={activeAccount} />
                     </div>
 
