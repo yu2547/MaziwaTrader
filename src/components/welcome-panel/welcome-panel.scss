@@ -1,24 +1,16 @@
-// A full-width sheet closing the dashboard, under the hero rather than over
-// it: this is something to read once, not a dialog to dismiss before the page
-// can be used, so it never covers the Quick Actions above it.
-
-// The negative inline margins cancel .mw-dashboard-shell's own gutter so the
-// sheet reaches both edges, and the negative bottom margin takes it to the
-// foot of the shell instead of leaving a strip of background beneath it.
+// Inline onboarding guide, aligned with the redesigned Dashboard cards.
+// Never overlap the Quick Actions, Live Trading Signals or Your Bots.
 .mw-welcome {
     position: relative;
-    align-self: stretch;
-
-    // Takes the column's spare height, which pushes the sheet to the foot of
-    // the dashboard rather than leaving it floating in the middle of a short
-    // page - the shell centres its children.
-    margin-block-start: auto;
-    margin-block-end: -5.8rem;
-    margin-inline: -1.8rem;
+    align-self: center;
+    box-sizing: border-box;
+    flex: none;
+    width: min(100%, 136rem);
+    min-width: 0;
+    margin: 0;
     padding: 26px 56px 30px 28px;
-    border: none;
-    border-top: 1px solid var(--border-normal);
-    border-radius: 0;
+    border: 1px solid #dce4e9;
+    border-radius: 1.2rem;
     background: var(--general-main-1);
     color: var(--text-general);
 
@@ -91,13 +83,6 @@
             color: var(--brand-red-coral);
             text-decoration: underline;
         }
-    }
-
-    // The shell's gutter is 0.9rem below 768px and its bottom padding 5.4rem,
-    // so the offsets that reach its edges change with it.
-    @media (width <= 768px) {
-        margin-block-end: -5.4rem;
-        margin-inline: -0.9rem;
     }
 
     @media (width <= 600px) {
