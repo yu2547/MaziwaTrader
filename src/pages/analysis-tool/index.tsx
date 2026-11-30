@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
+import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
 import ChunkLoader from '@/components/loader/chunk-loader';
 import { useTranslations } from '@deriv-com/translations';
@@ -67,7 +68,10 @@ const AnalysisTool = observer(() => {
                     <button
                         key={item.id}
                         type='button'
-                        className={`analysis-tool__nav-item ${view === item.id ? 'analysis-tool__nav-item--active' : ''}`}
+                        className={classNames('analysis-tool__nav-item', {
+                            'analysis-tool__nav-item--primary': item.id === 'dcircles',
+                            'analysis-tool__nav-item--active': view === item.id,
+                        })}
                         aria-current={view === item.id}
                         onClick={() => setView(item.id)}
                     >
