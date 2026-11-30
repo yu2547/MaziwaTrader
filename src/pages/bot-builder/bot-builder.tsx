@@ -1,6 +1,7 @@
 import React from 'react';
 import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
+import { useLocation } from 'react-router-dom';
 import { botNotification } from '@/components/bot-notification/bot-notification';
 import { notification_message } from '@/components/bot-notification/bot-notification-utils';
 import { DBOT_TABS } from '@/constants/bot-contents';
@@ -23,6 +24,7 @@ const BotBuilder = observer(() => {
     const is_blockly_listener_registered = React.useRef(false);
     const is_blockly_delete_listener_registered = React.useRef(false);
     const { isDesktop } = useDevice();
+    const is_workspace_route = useLocation().pathname === '/';
     const { onMount, onUnmount } = app;
     const el_ref = React.useRef<HTMLInputElement | null>(null);
 
@@ -39,13 +41,14 @@ const BotBuilder = observer(() => {
     // Show the desktop results column when entering the editor. The drawer
     // state is not a dependency, so it can still be collapsed by the user.
     React.useEffect(() => {
-        if (active_tab === DBOT_TABS.BOT_BUILDER && isDesktop && !is_preview_on_popup && !active_tour) {
+        if (is_workspace_route && active_tab === DBOT_TABS.BOT_BUILDER && isDesktop && !is_preview_on_popup && !active_tour) {
             toggleDrawer(true);
         }
-    }, [active_tab, active_tour, isDesktop, is_preview_on_popup, toggleDrawer]);
+    }, [active_tab, active_tour, isDesktop, is_preview_on_popup, is_workspace_route, toggleDrawer]);
 
     React.useEffect(() => {
-        if (active_tab !== DBOT_TABS.BOT_BUILDER || !isDesktop || is_preview_on_popup) return undefined;
+        if (!is_workspace_route || active_tab !== DBOT_TABS.BOT_BUILDER || !isDesktop || is_preview_on_popup)
+            return undefined;
 
         const workspace_element = el_ref.current;
         const content = workspace_element?.closest<HTMLElement>('.main-body');
@@ -65,7 +68,7 @@ const BotBuilder = observer(() => {
             resize_observer.disconnect();
             layout.style.removeProperty('--mw-builder-content-top');
         };
-    }, [active_tab, blockly_store, isDesktop, is_loading, is_preview_on_popup]);
+    }, [active_tab, blockly_store, isDesktop, is_loading, is_preview_on_popup, is_workspace_route]);
 
     React.useEffect(() => {
         const workspace = window.Blockly?.derivWorkspace;
@@ -145,7 +148,7 @@ const BotBuilder = observer(() => {
         <>
             <div
                 className={classNames('bot-builder', {
-                    'bot-builder--active': active_tab === 1 && !is_preview_on_popup,
+                    'bot-builder--active': is_workspace_route && active_tab === 1 && !is_preview_on_popup,
                     'bot-builder--inactive': is_preview_on_popup,
                     'bot-builder--tour-active': active_tour,
                 })}
@@ -154,7 +157,7 @@ const BotBuilder = observer(() => {
                     <WorkspaceWrapper />
                 </div>
             </div>
-            {active_tab === 1 && <BotBuilderTourHandler is_mobile={!isDesktop} />}
+            {is_workspace_route && active_tab === 1 && <BotBuilderTourHandler is_mobile={!isDesktop} />}
             {/* removed this outside from toolbar becuase it needs to loaded seperately without dependency */}
             <LoadModal />
             <SaveModal />

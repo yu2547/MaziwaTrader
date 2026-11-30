@@ -33,6 +33,7 @@ const ChartWrapper = lazy(() => import('../chart/chart-wrapper'));
 const Tutorial = lazy(() => import('../tutorials'));
 const TradingBots = lazy(() => import('../trading-bots'));
 const AnalysisTool = lazy(() => import('../analysis-tool'));
+const KEEP_MOUNTED_TABS = [DBOT_TABS.DASHBOARD, DBOT_TABS.FREE_BOTS];
 
 const AppWrapper = observer(() => {
     const { connectionStatus } = useApiBase();
@@ -67,6 +68,7 @@ const AppWrapper = observer(() => {
     const hash = ['dashboard', 'bot_builder', 'chart', 'tutorial', 'free_bots', 'analysis_tool'];
     const { isDesktop } = useDevice();
     const location = useLocation();
+    const is_workspace_route = location.pathname === '/';
     const navigate = useNavigate();
     const [left_tab_shadow, setLeftTabShadow] = useState<boolean>(false);
     const [right_tab_shadow, setRightTabShadow] = useState<boolean>(false);
@@ -77,7 +79,8 @@ const AppWrapper = observer(() => {
         if (!tab_value) return tab;
         return Number(hash.indexOf(String(tab_value)));
     };
-    const active_hash_tab = GetHashedValue(active_tab);
+    const hashed_tab = GetHashedValue(active_tab);
+    const active_hash_tab = hashed_tab >= 0 ? hashed_tab : active_tab;
 
     const { onRenderTMBCheck, isTmbEnabled } = useTMB();
 
@@ -163,7 +166,15 @@ const AppWrapper = observer(() => {
     };
 
     React.useEffect(() => {
-        // Run on mount and when active tab changes
+        // Main stays mounted behind TradingView. Do not write a workspace
+        // hash (or lock body scrolling) while the chart route is active.
+        if (!is_workspace_route) {
+            init_render.current = true;
+            document.body.style.overflow = '';
+            return;
+        }
+
+        // Run on mount, return to the workspace and when active tab changes.
         updateTabShadowsHeight();
 
         if (is_open) {
@@ -195,9 +206,10 @@ const AppWrapper = observer(() => {
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [active_tab]);
+    }, [active_tab, is_workspace_route]);
 
     React.useEffect(() => {
+        if (!is_workspace_route) return undefined;
         const trashcan_init_id = setTimeout(() => {
             if (active_tab === BOT_BUILDER && Blockly?.derivWorkspace?.trashcan) {
                 const trashcanY = window.innerHeight - 250;
@@ -215,7 +227,7 @@ const AppWrapper = observer(() => {
             clearTimeout(trashcan_init_id); // Clear the timeout on unmount
         };
         //eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [active_tab, is_drawer_open]);
+    }, [active_tab, is_drawer_open, is_workspace_route]);
 
     useEffect(() => {
         let timer: ReturnType<typeof setTimeout>;
@@ -305,6 +317,7 @@ const AppWrapper = observer(() => {
                             className='main__tabs'
                             onTabItemClick={handleTabChange}
                             hide_header
+                            keep_mounted_indices={KEEP_MOUNTED_TABS}
                             top
                         >
                             <div
@@ -437,10 +450,12 @@ const AppWrapper = observer(() => {
                 (components/layout) so they exist on every route rather than
                 only on this one. Nothing about the dashboard's own content
                 changed - only where those two are mounted. */}
-            <DesktopWrapper>
-                <ChartModal />
-                <TradingViewModal />
-            </DesktopWrapper>
+            {is_workspace_route && (
+                <DesktopWrapper>
+                    <ChartModal />
+                    <TradingViewModal />
+                </DesktopWrapper>
+            )}
             <Dialog
                 cancel_button_text={cancel_button_text || localize('Cancel')}
                 className='dc-dialog__wrapper--fixed'

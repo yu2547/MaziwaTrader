@@ -14,6 +14,7 @@ import Endpoint from '@/pages/endpoint';
 import { TAuthData } from '@/types/api-types';
 import { initializeI18n, TranslationProvider } from '@deriv-com/translations';
 import CoreStoreProvider from './CoreStoreProvider';
+import WorkspacePages from './workspace-pages';
 import './app-root.scss';
 
 const Layout = lazy(() => import('../components/layout'));
@@ -91,7 +92,17 @@ const router = createBrowserRouter(
                 falls back to the '/' boundary, whose element is the entire
                 Layout, and the header and navigation disappear along with
                 the failing page. */}
-            <Route index element={page(<AppRoot />)} errorElement={<RouteErrorBoundary />} />
+            {/* The index workspace and the full-page chart share a mounted
+                parent. Switching between them hides the previous page rather
+                than disposing the Blockly workspace or chart iframe. Other
+                routes keep their existing independent lifecycle. */}
+            <Route
+                element={<WorkspacePages workspace={page(<AppRoot />)} chart={page(<TradingViewPage />)} />}
+                errorElement={<RouteErrorBoundary />}
+            >
+                <Route index element={<></>} />
+                <Route path='tradingview' element={<></>} />
+            </Route>
             {/* Both are imported directly rather than lazily, so neither ever
                 suspends and neither needs a boundary. */}
             <Route path='endpoint' element={<Endpoint />} errorElement={<RouteErrorBoundary />} />
@@ -101,7 +112,6 @@ const router = createBrowserRouter(
             <Route path='risk-calculator' element={page(<RiskCalculator />)} errorElement={<RouteErrorBoundary />} />
             <Route path='bulk-trader' element={page(<BulkTrader />)} errorElement={<RouteErrorBoundary />} />
             <Route path='manual' element={page(<ManualTrader />)} errorElement={<RouteErrorBoundary />} />
-            <Route path='tradingview' element={page(<TradingViewPage />)} errorElement={<RouteErrorBoundary />} />
             {/* DTrader waits behind its own loader rather than the generic
                 one: the reference holds a single picture from the tap to the
                 market, and the page puts the same one up again while it waits

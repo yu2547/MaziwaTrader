@@ -47,7 +47,7 @@ const TradingViewPage = observer(() => {
                 {is_dark_mode_on ? <LegacyThemeDarkIcon iconSize='xs' /> : <LegacyThemeLightIcon iconSize='xs' />}
             </button>
 
-            <TradingViewComponent />
+            <TradingViewComponent iframe_id='trading-view-page-iframe' />
         </div>
     );
 });

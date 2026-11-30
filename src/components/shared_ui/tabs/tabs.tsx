@@ -30,6 +30,8 @@ type TTabsProps = {
      * here too would put the same destinations on screen twice.
      */
     hide_header?: boolean;
+    /** Opt in only for lightweight tabs whose local state should survive navigation. */
+    keep_mounted_indices?: readonly number[];
     history: History;
     icon_color?: string;
     icon_size?: number;
@@ -56,6 +58,7 @@ const Tabs = ({
     has_bottom_line = true,
     header_fit_content = false,
     hide_header = false,
+    keep_mounted_indices,
     history,
     icon_color = '',
     icon_size = 0,
@@ -76,6 +79,9 @@ const Tabs = ({
     };
 
     const setActiveLineStyle = React.useCallback(() => {
+        // A shell-owned header has no refs to measure. Retrying forever here
+        // would leak a timer on a workspace kept mounted behind TradingView.
+        if (hide_header) return;
         const tabs_wrapper_bounds = tabs_wrapper_ref?.current?.getBoundingClientRect();
         const active_tab_bounds = active_tab_ref?.current?.getBoundingClientRect();
         if (tabs_wrapper_bounds && active_tab_bounds) {
@@ -88,7 +94,7 @@ const Tabs = ({
                 setActiveLineStyle();
             }, 500);
         }
-    }, []);
+    }, [hide_header]);
 
     let initial_index_to_show = 0;
     let tab_width: string;
@@ -116,6 +122,14 @@ const Tabs = ({
     });
 
     const [active_tab_index, setActiveTabIndex] = React.useState(initial_index_to_show);
+    const [visited_tabs, setVisitedTabs] = React.useState<number[]>([]);
+
+    React.useEffect(() => {
+        if (!keep_mounted_indices?.includes(active_tab_index)) return;
+        setVisitedTabs(previous =>
+            previous.includes(active_tab_index) ? previous : [...previous, active_tab_index]
+        );
+    }, [active_tab_index, keep_mounted_indices]);
 
     React.useEffect(() => {
         if (active_tab_index >= 0 && active_index !== active_tab_index) {
@@ -232,10 +246,16 @@ const Tabs = ({
             >
                 {React.Children.map(children, (child, index) => {
                     if (!child) return null;
-                    if (index !== active_tab_index) {
-                        return undefined;
+                    const is_active = index === active_tab_index;
+                    if (keep_mounted_indices?.includes(index)) {
+                        if (!is_active && !visited_tabs.includes(index)) return undefined;
+                        return (
+                            <div hidden={!is_active} style={{ display: is_active ? 'contents' : 'none' }}>
+                                {child.props.children}
+                            </div>
+                        );
                     }
-                    return child.props.children;
+                    return is_active ? child.props.children : undefined;
                 })}
             </div>
         </div>

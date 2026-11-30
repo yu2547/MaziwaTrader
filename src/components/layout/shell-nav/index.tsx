@@ -8,7 +8,6 @@ import { useStore } from '@/hooks/useStore';
 import {
     LabelPairedChartCandlestickCaptionRegularIcon,
     LabelPairedChartLineCaptionRegularIcon,
-    LabelPairedChartTradingviewCaptionRegularIcon,
     LabelPairedCopyCaptionRegularIcon,
     LabelPairedGrid2CaptionRegularIcon,
     LabelPairedObjectsColumnCaptionRegularIcon,
@@ -41,7 +40,7 @@ const ICON_PROPS = {
 const NavigationIcon = ({
     kind,
 }: {
-    kind: 'home' | 'settings' | 'search';
+    kind: 'home' | 'settings' | 'search' | 'tradingview';
 }) => (
     <svg
         width='22'
@@ -73,6 +72,15 @@ const NavigationIcon = ({
             <>
                 <circle cx='10.7' cy='10.7' r='7' />
                 <path d='m16 16 5 5' />
+            </>
+        )}
+
+        {kind === 'tradingview' && (
+            <>
+                <path d='M3.5 3.5v17h17' />
+                <path d='M9.5 6v4m0 5.5V18M16.5 3v3m0 7.5V16' />
+                <rect x='7.5' y='10' width='4' height='5.5' rx='0.5' />
+                <rect x='14.5' y='6' width='4' height='7.5' rx='0.5' />
             </>
         )}
     </svg>
@@ -213,7 +221,7 @@ icon: (
     },
     {
         kind: 'route',
-        icon: <LabelPairedChartTradingviewCaptionRegularIcon {...ICON_PROPS} />,
+        icon: <NavigationIcon kind='tradingview' />,
         label: <Localize i18n_default_text='TradingView' />,
         path: '/tradingview',
     },

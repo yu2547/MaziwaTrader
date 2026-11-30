@@ -13,13 +13,13 @@ import useThemeSwitcher from '@/hooks/useThemeSwitcher';
  * cross-origin, so there is no way to retheme it in place. That reload is why
  * this follows the app's theme instead of offering a second switch of its own.
  */
-const TradingViewComponent = observer(() => {
+const TradingViewComponent = observer(({ iframe_id = 'trading-view-iframe' }: { iframe_id?: string }) => {
     const { is_dark_mode_on } = useThemeSwitcher();
     const theme = is_dark_mode_on ? 'dark' : 'light';
 
     return (
         <iframe
-            id='trading-view-iframe'
+            id={iframe_id}
             title='TradingView chart'
             // No hardcoded white: it showed through as a white flash on load
             // and as a white border around a dark chart.
