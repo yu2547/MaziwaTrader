@@ -106,11 +106,40 @@ export default class ToolboxStore {
             this.is_workspace_scroll_adjusted = true;
 
             setTimeout(() => {
-                const workspace = window.Blockly.derivWorkspace;
-                const toolbox_width = document.getElementById('gtm-toolbox')?.getBoundingClientRect().width || 0;
-                const block_canvas_rect = workspace.svgBlockCanvas_?.getBoundingClientRect(); // eslint-disable-line
+                const workspace = window.Blockly?.derivWorkspace;
+                const toolbox_rect = document.getElementById('gtm-toolbox')?.getBoundingClientRect();
+                const block_canvas_rect = workspace?.svgBlockCanvas_?.getBoundingClientRect(); // eslint-disable-line
 
-                if (workspace.RTL && block_canvas_rect) {
+                if (!workspace || !toolbox_rect || !block_canvas_rect) {
+                    this.is_workspace_scroll_adjusted = false;
+                    return;
+                }
+
+                const toolbox_width = toolbox_rect.width;
+                const workspace_rect = document.getElementById('scratch_div')?.getBoundingClientRect();
+                const is_desktop = window.innerWidth >= 1280 && !this.core.ui.is_mobile;
+
+                if (is_desktop && workspace_rect) {
+                    // Pan only on the initial toolbox mount. Keep more space beside
+                    // the toolbox when the editor is wide, without moving blocks.
+                    const available_width = workspace.RTL
+                        ? toolbox_rect.left - workspace_rect.left
+                        : workspace_rect.right - toolbox_rect.right;
+                    const gap = Math.min(164, Math.max(36, Math.round((available_width - 640) / 4)));
+
+                    if (workspace.RTL) {
+                        const distance = block_canvas_rect.right - (toolbox_rect.left - gap);
+                        if (distance > 0) {
+                            const metrics = workspace.getMetrics();
+                            // scrollWorkspace takes an absolute scrollbar value in RTL.
+                            const scroll_x = metrics.viewLeft - metrics.scrollLeft + distance;
+                            scrollWorkspace(workspace, scroll_x, true, false);
+                        }
+                    } else {
+                        const distance = toolbox_rect.right + gap - block_canvas_rect.left;
+                        if (distance > 0) scrollWorkspace(workspace, distance, true, false);
+                    }
+                } else if (workspace.RTL) {
                     const is_mobile = this.core.ui.is_mobile;
                     const block_canvas_space = is_mobile ? block_canvas_rect.right : block_canvas_rect.left;
 

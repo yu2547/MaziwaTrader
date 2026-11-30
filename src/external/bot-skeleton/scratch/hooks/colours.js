@@ -1,8 +1,8 @@
 const lightMode = () => {
     const workspace = Blockly;
     workspace.Colours.RootBlock = {
-        colour: '#064e72',
-        colourSecondary: '#064e72',
+        colour: '#1557b0',
+        colourSecondary: '#1557b0',
         colourTertiary: '#6d7278',
     };
 
