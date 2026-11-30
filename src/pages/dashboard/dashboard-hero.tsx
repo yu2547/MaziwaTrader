@@ -59,7 +59,7 @@ const DashboardHero = observer(() => {
             <div className='mw-dashboard-hero__panel'>
                 <div className='mw-dashboard-hero__copy'>
                     <p className='mw-dashboard-hero__greeting'>{greetingFor(hour)}</p>
-                    <h1>{login_id || localize('Welcome to Maziwa Trader')} <span aria-hidden='true'>👋</span></h1>
+                    <h1>{login_id || localize('Welcome to Maziwa Trader')} <span className='mw-dashboard-hero__wave' aria-hidden='true'>👋</span></h1>
                     <p className='mw-dashboard-hero__subtitle'>{localize('Your complete trading hub for building, running, and managing trading bots.')}</p>
                     <span className='mw-dashboard-hero__accent' />
                 </div>
