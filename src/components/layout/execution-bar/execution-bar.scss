@@ -1,7 +1,7 @@
 // Pinned above the footer, below everything that opens over it. Sits in the
 // shell, so it is present on every route rather than being re-created per
 // page.
-$exec-bar-height: 6rem;
+$exec-bar-height: 9.8rem;
 
 // Anchored top-right of the content area, matching the reference: the Run
 // control and the execution readout sit together in one card, with Trading
@@ -11,9 +11,9 @@ $exec-bar-height: 6rem;
 // means matching its width and edge and then pushing the panel down to make
 // room. Anchoring it at an arbitrary offset just laid it over the panel's own
 // header instead.
-$exec-bar-column-width: 36.6rem;
+$exec-bar-column-width: 35rem;
 $exec-bar-top: 9.6rem; // clears the header + shell nav
-$exec-bar-card-height: 6rem;
+$exec-bar-card-height: 4rem;
 
 // Matches the Drawer's width prop (366) in run-panel.tsx and the width the
 // compiled .run-panel__container carries, so the orb can step clear of the
@@ -98,9 +98,18 @@ $mw-ai-white: #faf2fb; // lettering
 
 .mw-exec-bar {
     position: fixed;
-    inset-inline-end: 0;
+    inset-inline-end: 1.6rem;
     top: $exec-bar-top;
     z-index: 3;
+
+    // Reference proportions: 350 x 40 on desktop, a brighter inset card
+    // on phones. Keep these tokens local to the shell's real controls.
+    --mw-run-teal: #4bb4b3;
+    --mw-run-label: #fff;
+    --mw-speed-mint: #eafaf1;
+    --mw-control-height: 3.8rem;
+    --mw-run-width: 8.1rem;
+    --mw-switch-knob: 1.4rem;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -114,6 +123,15 @@ $mw-ai-white: #faf2fb; // lettering
         width: auto;
         align-items: stretch;
         gap: 0;
+        padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+        background: var(--general-main-1);
+
+        --mw-run-teal: #00b6b2;
+        --mw-run-label: #233b3c;
+        --mw-speed-mint: #e6fcf0;
+        --mw-control-height: 4.2rem;
+        --mw-run-width: 7.8rem;
+        --mw-switch-knob: 1.6rem;
 
         // Level with the run panel's sheet rather than under it, so the sheet
         // rises from behind the bar the way the reference does instead of
@@ -155,7 +173,17 @@ $mw-ai-white: #faf2fb; // lettering
         // align-items: stretch there, and an explicit width opts this out of
         // the stretch, so without align-self it parked at the inline start.
         @media (width <= 768px) {
-            align-self: center;
+            align-self: stretch;
+            width: 100%;
+            height: 3.6rem;
+            border-radius: 0;
+            border-block: 1px solid var(--border-normal);
+            background: var(--general-main-1);
+
+            svg {
+                width: 2.4rem;
+                height: 2.4rem;
+            }
 
             // While the sheet is on screen it carries its own chevron at its
             // top edge (run-panel.tsx), which is where the reference has it,
@@ -175,11 +203,13 @@ $mw-ai-white: #faf2fb; // lettering
         // right edge. Out of flow rather than a column child, because as a
         // child it pushed the card 36px down to make room above it; the bar is
         // position: fixed, so this resolves against the bar itself and the
-        // offset centres it in the 6rem card.
+        // offset keeps it just outside the compact card so it never
+        // intercepts a tap on the FAST/SLOW switch.
         @media (width > 768px) {
             position: absolute;
-            top: 1.5rem;
-            inset-inline-end: 0;
+            top: 0.5rem;
+            inset-inline-end: -1.6rem;
+            width: 1.6rem;
             z-index: 1;
         }
     }
@@ -191,24 +221,17 @@ $mw-ai-white: #faf2fb; // lettering
         width: 100%;
         min-width: 0;
         min-height: $exec-bar-card-height;
-        border-radius: 6px;
+        border-radius: 4px;
         overflow: hidden;
         background: var(--general-main-1);
-        border: 1px solid var(--general-section-1);
-        box-shadow: 0 6px 24px rgb(0 0 0 / 12%);
+        border: 1px solid #d6dadb;
+        box-shadow: none;
 
         @media (width <= 768px) {
-            border-radius: 0;
-            border-inline: none;
-            border-bottom: none;
-
-            // The page opts into viewport-fit=cover, so the bottom edge of
-            // the screen is the device's, not the browser's - on a phone with
-            // a home indicator or gesture bar, Run sat underneath it. The card
-            // keeps its own background through the inset, and because the bar
-            // measures its height with the padding included, the sheet above
-            // it clears the inset without adding it again.
-            padding-bottom: env(safe-area-inset-bottom, 0);
+            width: auto;
+            min-height: 4.4rem;
+            margin: 0.8rem 2rem 0;
+            border-radius: 4px;
         }
     }
 
@@ -337,7 +360,7 @@ $mw-ai-white: #faf2fb; // lettering
             display: block;
             position: fixed;
             inset-inline-start: 1.2rem;
-            bottom: calc(#{$exec-bar-card-height} + 3rem + 0.8rem + env(safe-area-inset-bottom, 0px));
+            bottom: calc(var(--mw-exec-bar-height, #{$exec-bar-height}) + 0.8rem);
             z-index: 10;
         }
     }
@@ -409,10 +432,13 @@ $mw-ai-white: #faf2fb; // lettering
         flex: 1 1 auto;
         min-width: 0;
         align-self: stretch;
-        padding: 0.4rem 1.2rem 0.4rem 1.6rem;
+        margin: 0.4rem 1.2rem;
+        padding: 0 0.8rem;
         border: none;
-        background: #e9f7f2;
-        color: var(--text-prominent);
+        border-radius: 4px;
+        background: var(--mw-speed-mint);
+        color: #333;
+        font-family: Arial, Helvetica, sans-serif;
         cursor: pointer;
         transition: background 200ms ease;
 
@@ -426,12 +452,11 @@ $mw-ai-white: #faf2fb; // lettering
     // same fact the Run button already states by being a Run button, and with
     // the text gone the animation shrinks to its button so the switch sits
     // flush against it rather than across a gap.
-    &:not(&--running) &__animation .animation__text,
-    &:not(&--running) &__animation .animation__progress {
+    &:not(&--running) .animation__container {
         display: none;
     }
 
-    &:not(&--running) &__animation {
+    &:not(&--running) .animation__wrapper {
         flex: none;
         width: auto;
     }
@@ -440,19 +465,23 @@ $mw-ai-white: #faf2fb; // lettering
         display: flex;
         flex-direction: column;
         align-items: flex-start;
-        gap: 0.1rem;
+        gap: 0;
         min-width: 0;
+        font-family: Arial, Helvetica, sans-serif;
 
         i {
             font-style: normal;
-            font-size: 1.1rem;
-            color: var(--text-less-prominent);
+            font-size: 1rem;
+            font-weight: 600;
+            line-height: 1.1;
+            color: #737373;
         }
 
         b {
-            font-size: 1.4rem;
+            font-size: 1.3rem;
+            line-height: 1.1;
             font-weight: 700;
-            letter-spacing: 0.02em;
+            letter-spacing: 0;
         }
     }
 
@@ -460,29 +489,35 @@ $mw-ai-white: #faf2fb; // lettering
     // amber on SLOW, which is how the two screenshots differ.
     &__speed-switch {
         position: relative;
-        width: 4.4rem;
-        height: 2.4rem;
+        width: 3.8rem;
+        height: 2rem;
         flex: none;
-        border: 1px solid rgb(15 23 42 / 10%);
+        border: 1px solid #d6dadb;
         border-radius: 999px;
-        background: #fff;
+        background: #f4f4f4;
+
+        @media (width <= 768px) {
+            width: 3.8rem;
+            height: 2rem;
+        }
 
         &:after {
             content: '';
             position: absolute;
-            top: 0.25rem;
-            inset-inline-start: 2.2rem;
-            width: 1.8rem;
-            height: 1.8rem;
+            top: 50%;
+            transform: translateY(-50%);
+            inset-inline-start: calc(100% - var(--mw-switch-knob) - 0.2rem);
+            width: var(--mw-switch-knob);
+            height: var(--mw-switch-knob);
             border-radius: 50%;
-            background: #4bb3b2;
+            background: var(--mw-run-teal);
             transition:
                 inset-inline-start 200ms ease,
                 background 200ms ease;
         }
 
         .mw-exec-bar__speed--slow &:after {
-            inset-inline-start: 0.25rem;
+            inset-inline-start: 0.2rem;
             background: #e8a20c;
         }
     }
@@ -521,8 +556,6 @@ $mw-ai-white: #faf2fb; // lettering
         // fills this box, would have been a small tag rather than the band
         // across the bar the reference shows.
         @media (width <= 768px) {
-            padding-inline-end: 2.4rem;
-
             .animation__wrapper,
             .animation__container {
                 flex: 1 1 auto;
@@ -531,9 +564,74 @@ $mw-ai-white: #faf2fb; // lettering
         }
     }
 
-    // The Execution FAST/SLOW switch used to sit on the right of the bar. It
-    // was presentation only - a persisted preference that no engine path ever
-    // read - so removing it changes nothing about how trades execute.
+    // Style the actual TradeAnimation button, not a replacement control.
+    // The shared button and its tooltip have their own height/padding rules;
+    // scope the overrides to this shell, including the disabled state.
+    &__run .animation__wrapper {
+        height: var(--mw-control-height);
+        min-width: 0;
+    }
+
+    &__run .run__button_wrapper {
+        height: var(--mw-control-height);
+
+        > div:last-child {
+            display: flex;
+            align-items: stretch;
+            height: 100%;
+        }
+    }
+
+    &__run .animation__run-button.dc-btn {
+        width: var(--mw-run-width);
+        flex: none;
+        height: var(--mw-control-height) !important;
+        min-height: var(--mw-control-height) !important;
+        padding: 0 0.8rem !important;
+        gap: 0.6rem;
+        border-radius: 3px 0 0 3px !important;
+        background: var(--mw-run-teal);
+
+        &:hover:not(:disabled),
+        &:active:not(:disabled) {
+            background: var(--mw-run-teal) !important;
+        }
+
+        .dc-btn__icon {
+            padding: 0;
+
+            svg {
+                width: 1.8rem;
+                height: 1.8rem;
+                fill: #fff;
+            }
+        }
+
+        .dc-btn__text {
+            color: var(--mw-run-label);
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 1.4rem;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+
+        @media (width <= 768px) {
+            .dc-btn__text {
+                font-size: 1.4rem;
+            }
+        }
+    }
+
+    &__run .animation__stop-button.dc-btn {
+        height: var(--mw-control-height) !important;
+    }
+
+    &__speed:focus-visible,
+    &__handle:focus-visible,
+    &__run .animation__run-button:focus-visible {
+        outline: 2px solid #1557b0;
+        outline-offset: -2px;
+    }
 
     &__config {
         flex: none;
@@ -1436,7 +1534,7 @@ $mw-ai-white: #faf2fb; // lettering
     padding-bottom: 4rem;
 
     @media (width <= 768px) {
-        padding-bottom: calc(#{$exec-bar-height} + 4rem);
+        padding-bottom: calc(var(--mw-exec-bar-height, #{$exec-bar-height}) + 0.8rem);
     }
 }
 
