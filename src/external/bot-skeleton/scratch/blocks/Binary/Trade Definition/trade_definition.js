@@ -102,9 +102,9 @@ window.Blockly.Blocks.trade_definition = {
                     height: 10,
                 },
             ],
-            colour: window.Blockly.Colours.RootBlock.colour,
-            colourSecondary: window.Blockly.Colours.RootBlock.colourSecondary,
-            colourTertiary: window.Blockly.Colours.RootBlock.colourTertiary,
+            colour: window.Blockly.Colours.TradeParameters.colour,
+            colourSecondary: window.Blockly.Colours.TradeParameters.colourSecondary,
+            colourTertiary: window.Blockly.Colours.TradeParameters.colourTertiary,
             tooltip: localize('Here is where you define the parameters of your contract.'),
             category: window.Blockly.Categories.Trade_Definition,
         };
