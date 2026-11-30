@@ -567,3 +567,28 @@
         }
     }
 }
+
+
+// Dashboard only: full-width recent bots table and genuine run-state pills.
+.mw-dashboard-shell {
+    .bot-list__container { display: block; }
+    .bot-list__wrapper { width: 100%; }
+    .bot-list__header { background: #eef2f6; border: 1px solid #dce4e9; border-radius: 1.2rem 1.2rem 0 0; }
+    .bot-list__table { background: #fff; border: 1px solid #dce4e9; border-top: 0; border-radius: 0 0 1.2rem 1.2rem; max-height: none; overflow: visible; }
+    .bot-list__item { min-height: 5.5rem; }
+    .bot-list__item__label .text-wrapper { display: block; white-space: normal; word-break: break-word; font-weight: 700; }
+    .bot-list__header__label, .bot-list__item__label { width: 43%; }
+    .bot-list__header__time-stamp, .bot-list__item__time-stamp { width: 21%; }
+    .bot-list__header__load-type, .bot-list__item__load-type { width: 25%; }
+    .bot-list__item__actions { width: 11%; }
+    .mw-dashboard-bot-description { display: block; font-size: 1.1rem; color: #526778; font-weight: 400; }
+    .mw-dashboard-bot-status { display: inline-flex; align-items: center; gap: 0.3rem; border-radius: 2rem; padding: 0.5rem 0.8rem; font-size: 1.15rem; background: #eef0f2; color: #42536a; white-space: nowrap;
+        &.is-running { background: #d6f5e2; color: #087c3d; font-weight: 700; }
+        &.is-paused { background: #fff1d0; color: #986600; font-weight: 700; }
+    }
+    .mw-dashboard-bots-empty { padding: 1.6rem; color: #526778; font-size: 1.3rem; }
+    @media (width <= 768px) {
+        .bot-list__header__label, .bot-list__item__label { padding-inline-start: 0.7rem; }
+        .mw-dashboard-bot-status { padding: 0.35rem 0.45rem; font-size: 1rem; }
+    }
+}

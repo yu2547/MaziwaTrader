@@ -1,284 +1,78 @@
-@use 'components/shared/styles/mixins' as *;
-
-// Named for this page rather than .mw-hero, which the landing page's hero
-// (pages/landing/components/hero-section.scss) also defines. Both stylesheets
-// load into the same document, so this block used to inherit that one's
-// background, min-height: 88vh and overflow: hidden - along with its
-// __copy and __actions rules - without ever asking for them.
-
-// The dark ground is kept, because every colour below is written for it: the
-// greeting and section title are #f4f7fb on a shell whose own background is a
-// near-white gradient. It is now declared here, deliberately, instead of being
-// borrowed. What is deliberately NOT kept: the 88vh floor, which padded the
-// panel out with empty dark space and pushed the bot list down the page, and
-// overflow: hidden, which clipped the cards' lift-and-shadow on hover.
+.mw-dashboard-shell {
+    --mw-dash-navy: #083b70;
+    --mw-dash-blue: #176fda;
+    --mw-dash-teal: #00b4b7;
+    --mw-dash-ink: #13243a;
+    --mw-dash-border: #dce4e9;
+    font-family: Arial, Helvetica, sans-serif;
+}
 .mw-dashboard-hero {
-    display: flex;
-    justify-content: center;
     width: 100%;
-    background: radial-gradient(ellipse at 50% 20%, #0b1530 0%, #060b18 70%);
-
-    // Reads as a panel sitting on the shell's light ground rather than a dark
-    // band bleeding across it. The rounded, hairline-bordered treatment is the
-    // one this hero had before 1fc9da0e replaced it (border-radius: 16px over
-    // --glass-bg with a --glass-border edge); the rewrite dropped it and, with
-    // the landing page's square background standing in, nobody noticed.
-    border: 1px solid rgb(255 255 255 / 8%);
-    border-radius: 1.6rem;
-
     &__panel {
-        width: min(100%, 138rem);
-
-        // Bottom padding is load-bearing now. It was 0 while the 88vh floor
-        // left a wide dark margin under the cards; without it the last row
-        // would sit flush against the panel's edge.
-        padding: 1.2rem 1rem 1.8rem;
-    }
-
-    &__copy {
-        margin: 0 auto 1.4rem;
-        padding: 1rem 1rem 0;
-        text-align: center;
-        max-width: 70rem;
-    }
-
-    &__greeting {
-        margin: 0;
-        font-size: clamp(3rem, 2.7vw, 3.8rem);
-        line-height: 1.08;
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        color: #f4f7fb;
-    }
-
-    &__subtitle {
-        margin: 0.8rem 0 0;
-        font-size: 1.3rem;
-        line-height: 1.5;
-        color: rgb(244 247 251 / 72%);
-        font-style: italic;
-    }
-
-    &__eyebrow {
-        margin: 0.95rem 0 0;
-        font-size: 1.12rem;
-        line-height: 1.35;
-        color: #d4af37;
-        font-weight: 600;
-    }
-
-    &__section-title {
-        margin: 1.7rem 0 0;
-        color: #f4f7fb;
-        font-size: 1.7rem;
-        line-height: 1.2;
-        font-weight: 700;
-    }
-
-    &__actions {
+        position: relative;
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 1rem;
-        padding: 1.4rem 0.8rem 0;
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+        align-items: center;
+        gap: 2rem;
+        min-height: 18rem;
+        padding: 2.6rem 3.2rem;
+        border-radius: 1.6rem;
+        overflow: hidden;
+        background: radial-gradient(ellipse at 85% 15%, #1768ad 0, transparent 64%), linear-gradient(125deg, #071c33, #0a365e 70%, #073b4c);
+        box-shadow: 0 0.6rem 1.8rem rgb(16 38 63 / 12%);
+        color: white;
     }
+    &__copy { min-width: 0; position: relative; z-index: 1; }
+    &__greeting { margin: 0 0 0.4rem; font-size: 1.9rem; color: #e1f2ff; }
+    h1 { margin: 0; font-size: clamp(2.2rem, 2.9vw, 3.4rem); line-height: 1.2; font-weight: 800; overflow-wrap: anywhere; color: #fff; }
+    &__subtitle { margin: 0.8rem 0 1.4rem; max-width: 48rem; color: #e9f5fc; font-size: 1.45rem; line-height: 1.5; }
+    &__accent { display: block; width: 5.5rem; height: 0.3rem; background: #46d7ef; border-radius: 1rem; }
+    &__actions { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 1.2rem; }
 }
-
+.mw-dashboard-section-heading {
+    display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;
+    margin: 1.7rem 0 1rem; color: var(--mw-dash-ink);
+    h2 { font-size: 2.2rem; font-weight: 800; margin: 0; color: var(--mw-dash-ink); }
+    > span { font-size: 1.3rem; color: #52657c; }
+}
 .mw-dashboard-hero-card {
-    appearance: none;
-    position: relative;
-    display: flex;
-
-    // Stacked, not side by side: the mark sits above the title, both flush to
-    // the card's left edge.
-    flex-direction: column;
-    gap: 0.55rem;
-    min-height: 15.4rem;
-    padding: 1.35rem 1.2rem 1.1rem;
-    border: 1px solid rgb(255 255 255 / 8%);
-    border-radius: 1.8rem;
-    background:
-        linear-gradient(180deg, rgb(14 19 33 / 98%) 0%, rgb(9 13 24 / 94%) 100%),
-        radial-gradient(circle at top, rgb(47 182 224 / 12%) 0%, transparent 62%);
-    box-shadow:
-        0 22px 46px rgb(7 10 20 / 24%),
-        0 0 0 1px rgb(255 255 255 / 3%) inset;
-    color: #f4f7fb;
-    cursor: pointer;
-    text-align: left;
-    transition:
-        transform 160ms ease,
-        box-shadow 160ms ease,
-        border-color 160ms ease;
-
-    &:hover,
-    &:focus-visible {
-        transform: translateY(-2px);
-        outline: none;
-        box-shadow:
-            0 28px 58px rgb(7 10 20 / 28%),
-            0 0 0 1px rgb(255 255 255 / 6%) inset;
-    }
-
-    &--blue {
-        box-shadow:
-            0 22px 46px rgb(7 10 20 / 24%),
-            0 0 0 1px rgb(77 151 255 / 18%) inset;
-    }
-
-    &--green {
-        box-shadow:
-            0 22px 46px rgb(7 10 20 / 24%),
-            0 0 0 1px rgb(65 182 111 / 18%) inset;
-    }
-
-    &--violet {
-        box-shadow:
-            0 22px 46px rgb(7 10 20 / 24%),
-            0 0 0 1px rgb(145 103 255 / 22%) inset;
-    }
-
-    &--gold {
-        box-shadow:
-            0 22px 46px rgb(7 10 20 / 24%),
-            0 0 0 1px rgb(212 175 55 / 22%) inset;
-    }
-
-    // A glyph now, so it is sized with font-size rather than a box. The
-    // emoji stack is named explicitly: without it the glyph falls back to the
-    // body font, which on some systems draws these monochrome.
-    &__icon {
-        flex: none;
-        font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'Segoe UI Symbol', sans-serif;
-        font-size: 2.2rem;
-        line-height: 1;
-    }
-
-    &__body {
-        display: flex;
-
-        // Takes the leftover height so __footer's margin-top: auto still
-        // pins "Open →" to the bottom of the card now that the icon is a
-        // sibling above rather than beside it.
-        flex: 1;
-        flex-direction: column;
-        min-width: 0;
-        gap: 0.45rem;
-    }
-
-    &__title {
-        font-size: 1.55rem;
-        line-height: 1.2;
-        font-weight: 700;
-        color: #f4f7fb;
-    }
-
-    &__description {
-        color: rgb(244 247 251 / 68%);
-        font-size: 1.05rem;
-        line-height: 1.45;
-        max-width: 21rem;
-    }
-
-    &__footer {
-        margin-top: auto;
-        color: #cdd8ff;
-        font-size: 1.05rem;
-        font-weight: 700;
-    }
+    appearance: none; display: flex; flex-direction: column; align-items: flex-start; min-width: 0;
+    gap: 0.6rem; min-height: 13rem; padding: 1.4rem; text-align: left; color: var(--mw-dash-ink);
+    border: 1px solid var(--mw-dash-border); border-inline-start: 3px solid var(--card-accent);
+    border-radius: 1.2rem; background: #fff; box-shadow: 0 0.3rem 1rem rgb(17 38 64 / 9%); cursor: pointer;
+    --card-accent: #176fda; --card-tint: #e2effd;
+    &--teal { --card-accent: #009b9d; --card-tint: #dff5f3; }
+    &--gold { --card-accent: #db9c06; --card-tint: #fff1d4; }
+    &--violet { --card-accent: #8060ce; --card-tint: #f1eafd; }
+    &__icon { width: 4.3rem; height: 4.3rem; display: grid; place-items: center; border-radius: 1rem; color: var(--card-accent); background: var(--card-tint); }
+    strong { font-size: 1.7rem; font-weight: 800; line-height: 1.2; }
+    &__description { font-size: 1.25rem; line-height: 1.4; color: #42536a; }
+    &__arrow { color: #009caa; font-weight: 700; font-size: 2.3rem; margin-top: auto; line-height: 1; }
+    &:hover { border-color: var(--card-accent); box-shadow: 0 0.5rem 1.6rem rgb(17 38 64 / 14%); }
+    &:focus-visible { outline: 2px solid #176fda; outline-offset: 2px; }
 }
-
-@media (width <= 1200px) {
-    .mw-dashboard-hero {
-        &__actions {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-    }
+.mw-market-insight {
+    min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: flex-end; position: relative;
+    &__chart { position: absolute; inset: -1rem -1rem 3rem 0; opacity: 0.9; pointer-events: none; }
+    svg { width: 100%; height: 100%; display: block; overflow: visible; }
+    svg rect, svg line { transition: y 180ms ease, height 180ms ease, y1 180ms ease, y2 180ms ease; }
+    &__copy { z-index: 1; align-self: flex-end; width: min(100%, 33rem); padding: 1.2rem 1.5rem; border-radius: 1.3rem; border: 1px solid #7bd9eb; background: rgb(5 34 59 / 88%); box-shadow: 0 0.4rem 1.8rem rgb(0 0 0 / 12%); }
+    strong { color: #9be6ff; font-size: 1.65rem; display: block; }
+    span { display: block; color: #d5e9fa; font-size: 1.2rem; margin-top: 0.5rem; }
+    p { color: white; font-size: 1.4rem; margin: 0.6rem 0; }
+    small { font-size: 1.1rem; color: #a6d7e5; }
 }
-
 @media (width <= 768px) {
     .mw-dashboard-hero {
-        &__panel {
-            padding: 0.8rem 0.25rem 0;
-        }
-
-        &__copy {
-            padding-inline: 0.3rem;
-        }
-
-        &__actions {
-            grid-template-columns: 1fr;
-            padding-inline: 0.3rem;
-        }
+        &__panel { grid-template-columns: 1fr; gap: 1rem; padding: 1.6rem; }
+        &__greeting { font-size: 1.5rem; }
+        &__subtitle { font-size: 1.3rem; }
+        &__actions { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0.8rem; }
     }
-
-    .mw-dashboard-hero-card {
-        min-height: 13rem;
-    }
+    .mw-dashboard-hero-card { min-height: 12.5rem; padding: 1.1rem; strong { font-size: 1.45rem; } &__description { font-size: 1.15rem; } }
+    .mw-dashboard-section-heading { h2 { font-size: 1.9rem; } > span { font-size: 1.1rem; } }
+    .mw-market-insight { min-height: 11.5rem; &__copy { width: 100%; } }
 }
-
-// Phones only - the width the app treats as mobile everywhere else. Tablets
-// and anything wider keep the layout above, untouched.
-@media (width <= 600px) {
-    // The greeting at the phone reference's size. At 30px it ran most of the
-    // way across a phone and was the loudest thing on the page; the reference
-    // has it at about 22px, half the screen's width.
-    .mw-dashboard-hero__greeting {
-        font-size: 2.4rem;
-    }
-
-    // Two by two, as the reference has the four Quick Actions on a phone - a
-    // single column made them four full-width slabs, and the page a long
-    // scroll before it reached the bots.
-    .mw-dashboard-hero__actions {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.8rem;
-    }
-
-    // Sized for a half-width card: a little tighter round the edges, and text
-    // large enough to read at that width - the description and "Open" were
-    // 10.5px, which a two-column card makes worse, not better.
-    .mw-dashboard-hero-card {
-        gap: 0.5rem;
-        padding: 1.2rem 1.1rem 1.1rem;
-        border-width: 1.5px;
-        border-radius: 1.4rem;
-
-        // Each card outlined in its own colour, as in the reference - on the
-        // wider layout the colour is only a faint inner ring.
-        &--blue {
-            border-color: rgb(77 151 255 / 60%);
-        }
-
-        &--green {
-            border-color: rgb(65 182 111 / 60%);
-        }
-
-        &--violet {
-            border-color: rgb(145 103 255 / 65%);
-        }
-
-        &--gold {
-            border-color: rgb(212 175 55 / 65%);
-        }
-
-        &__title {
-            font-size: 1.5rem;
-        }
-
-        &__description {
-            font-size: 1.2rem;
-            line-height: 1.4;
-        }
-
-        &__footer {
-            font-size: 1.25rem;
-            color: #8fb8ff;
-        }
-    }
-}
-
 @media (prefers-reduced-motion: reduce) {
-    .mw-dashboard-hero * {
-        transition: none !important;
-    }
+    .mw-market-insight svg * { transition: none !important; }
 }

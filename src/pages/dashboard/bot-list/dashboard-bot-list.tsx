@@ -58,14 +58,12 @@ const DashboardBotList = observer(() => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    if (!dashboard_strategies?.length) return null;
     return (
         <div className='bot-list__container'>
             <div className='bot-list__wrapper'>
-                <div className='bot-list__title'>
-                    <Text size={isDesktop ? 's' : 'xs'} weight='bold'>
-                        <Localize i18n_default_text='Your bots:' />
-                    </Text>
+                <div className='mw-dashboard-section-heading'>
+                    <h2><Localize i18n_default_text='Your Bots' /></h2>
+                    <span><Localize i18n_default_text='Manage and run your trading bots' /></span>
                 </div>
                 <div className='bot-list__header'>
                     {HEADERS.map(({ label, className }) => {
@@ -79,6 +77,7 @@ const DashboardBotList = observer(() => {
                     })}
                 </div>
                 <div className='bot-list__table'>
+                    {!dashboard_strategies.length && <p className='mw-dashboard-bots-empty'><Localize i18n_default_text='Your loaded and saved bots will appear here.' /></p>}
                     {dashboard_strategies.map((workspace, index) => (
                         <RecentWorkspace key={workspace.id} workspace={workspace} index={index} />
                     ))}

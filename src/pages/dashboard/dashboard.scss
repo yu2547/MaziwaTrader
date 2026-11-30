@@ -1,39 +1,23 @@
 @use 'components/shared/styles/mixins' as *;
 
-// The dashboard tab renders the hero and, underneath it, the list of bots
-// that have been loaded. Everything below this block (.bot-dashboard, .db,
-// .tab, .user-guide) is shared layout used by Bot Builder, the run panel and
-// the tutorials tab - it lives in this file and must stay here.
+// Dashboard content only. Shared Bot Builder layout below is unchanged.
 .mw-dashboard-shell {
     position: relative;
     display: flex;
-
-    // A column, so the bot list stacks under the hero rather than beside it.
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 2.4rem;
+    justify-content: flex-start;
+    gap: 1.6rem;
+    box-sizing: border-box;
     width: 100%;
-    min-height: calc(100vh - 10.6rem);
-    padding: 2.2rem 1.8rem 5.8rem;
-    background: radial-gradient(circle at top, rgb(255 255 255 / 92%) 0%, rgb(245 248 252 / 98%) 46%, #eef3fa 100%);
+    min-height: 100%;
+    padding: 1.6rem 2.4rem 4rem;
+    background: #fafbfc;
+    > .mw-dashboard-hero, > .bot-list__container { width: min(100%, 136rem); }
+    .bot-list__container { flex: none; }
 }
-
-.mw-dashboard-shell .mw-dashboard-hero {
-    width: min(100%, 136rem);
-}
-
-// The list is its own block on the shell's light background, outside the
-// hero's dark panel.
-.mw-dashboard-shell .bot-list__container {
-    flex: none;
-}
-
 @media (width <= 768px) {
-    .mw-dashboard-shell {
-        min-height: calc(100vh - 8rem);
-        padding: 1rem 0.9rem 5.4rem;
-    }
+    .mw-dashboard-shell { gap: 1.3rem; padding: 1rem 1.1rem 3rem; }
 }
 
 .bot-dashboard {

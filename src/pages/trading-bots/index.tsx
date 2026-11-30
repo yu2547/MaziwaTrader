@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import ChunkLoader from '@/components/loader/chunk-loader';
 import { localize } from '@deriv-com/translations';
@@ -48,6 +48,11 @@ const TABS: Array<{ flies?: boolean; id: TTabId; label: string; trailing?: strin
 
 const TradingBots = observer(() => {
     const [active_tab, setActiveTab] = useState<TTabId>(TAB_IDS.FREE);
+    useEffect(() => {
+        const showFree = () => setActiveTab(TAB_IDS.FREE);
+        window.addEventListener('mw:show-free-bots', showFree);
+        return () => window.removeEventListener('mw:show-free-bots', showFree);
+    }, []);
 
     const renderPanel = () => {
         switch (active_tab) {

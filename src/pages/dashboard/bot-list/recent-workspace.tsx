@@ -43,7 +43,7 @@ type TRecentWorkspace = {
 };
 
 const RecentWorkspace = observer(({ workspace, index }: TRecentWorkspace) => {
-    const { dashboard, load_modal } = useStore();
+    const { dashboard, load_modal, run_panel, save_modal } = useStore();
     const { setActiveTab } = dashboard;
     const {
         dashboard_strategies = [],
@@ -120,6 +120,10 @@ const RecentWorkspace = observer(({ workspace, index }: TRecentWorkspace) => {
 
     const is_active_mobile = selected_strategy_id === workspace.id && is_dropdown_visible;
     const text_size = isDesktop ? 'xs' : 'xxs';
+    const loaded_id = (window.Blockly?.derivWorkspace as { current_strategy_id?: string } | undefined)?.current_strategy_id;
+    const is_current = !!loaded_id && workspace.id === loaded_id && workspace.name === save_modal.bot_name;
+    const running = is_current && run_panel.is_running;
+    const paused = running && run_panel.is_paused;
 
     return (
         <div
@@ -142,6 +146,7 @@ const RecentWorkspace = observer(({ workspace, index }: TRecentWorkspace) => {
                     <Text align='left' as='p' size={text_size} lineHeight='l'>
                         {workspace.name}
                     </Text>
+                    {/scanner/i.test(workspace.name) && <span className='mw-dashboard-bot-description'><Localize i18n_default_text='Market entry scanner' /></span>}
                 </div>
             </div>
             <div className='bot-list__item__time-stamp'>
@@ -150,12 +155,12 @@ const RecentWorkspace = observer(({ workspace, index }: TRecentWorkspace) => {
                 </Text>
             </div>
             <div className='bot-list__item__load-type'>
-                {getRecentFileIcon(workspace.save_type, 'bot-list__item__load-type__icon--active')}
-                <div className='bot-list__item__load-type__icon--saved'>
-                    <Text align='left' as='p' size={text_size} lineHeight='l'>
-                        {getSaveType(workspace.save_type)}
-                    </Text>
-                </div>
+                <span className={'mw-dashboard-bot-status' + (paused ? ' is-paused' : running ? ' is-running' : '')}>
+                    {running ? (paused ? <Localize i18n_default_text='Paused' /> : <Localize i18n_default_text='Running' />) : <>
+                        {getRecentFileIcon(workspace.save_type, 'bot-list__item__load-type__icon--active')}
+                        <span>{getSaveType(workspace.save_type)}</span>
+                    </>}
+                </span>
             </div>
             {isDesktop ? (
                 <div className='bot-list__item__actions'>
