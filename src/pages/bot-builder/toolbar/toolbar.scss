@@ -166,3 +166,18 @@
         margin: 0;
     }
 }
+
+/* Quick Strategy button on desktop and mobile. */
+.toolbar__btn.toolbar__btn--start {
+    background-color: #3b82f6 !important;
+    color: #fff !important;
+
+    &:hover:not(:disabled) {
+        background-color: #2563eb !important;
+    }
+
+    .dc-btn__text,
+    span {
+        color: #fff !important;
+    }
+}
