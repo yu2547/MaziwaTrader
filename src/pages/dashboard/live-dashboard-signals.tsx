@@ -106,7 +106,19 @@ const LiveDashboardSignals = observer(() => {
     return (
         <section className='mw-dashboard-signals' aria-label={localize('Live Trading Signals')}>
             <div className='mw-dashboard-signals__heading'>
-                <h2><span className={'mw-dashboard-signals__dot' + (isConnected && active ? ' is-live' : '')} />{localize('Live Trading Signals')}</h2>
+                <h2>
+                    <svg className={'mw-dashboard-signals__radar' + (isConnected && active && status !== 'error' ? ' is-live' : '') + (active && status !== 'error' ? ' is-searching' : '')}
+                        viewBox='0 0 40 32' fill='none' aria-hidden='true' focusable='false'>
+                        <circle className='mw-dashboard-signals__radar-core' cx='20' cy='16' r='3.5' fill='currentColor' />
+                        <g className='mw-dashboard-signals__radar-inner' stroke='currentColor' strokeWidth='2.6' strokeLinecap='round'>
+                            <path d='M13.5 9.5a9.2 9.2 0 0 0 0 13M26.5 9.5a9.2 9.2 0 0 1 0 13' />
+                        </g>
+                        <g className='mw-dashboard-signals__radar-outer' stroke='currentColor' strokeWidth='2.6' strokeLinecap='round'>
+                            <path d='M8.2 4.2a16.7 16.7 0 0 0 0 23.6M31.8 4.2a16.7 16.7 0 0 1 0 23.6' />
+                        </g>
+                    </svg>
+                    {localize('Live Trading Signals')}
+                </h2>
                 <span className='mw-dashboard-signals__count'>{signals.length} {signals.length === 1 ? localize('Live Signal') : localize('Live Signals')}</span>
             </div>
             <p className='mw-dashboard-signals__status' role='status'>

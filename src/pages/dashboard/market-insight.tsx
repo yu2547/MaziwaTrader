@@ -78,12 +78,16 @@ const MarketInsight = observer(() => {
     const change = first && latest != null ? (latest - first) / first * 100 : null;
     const low = candles.length ? Math.min(...candles.map(c => c.low)) : 0;
     const high = candles.length ? Math.max(...candles.map(c => c.high)) : 1;
-    const y = (price: number) => high === low ? 60 : 108 - (price - low) / (high - low) * 94;
+    const y = (price: number) => high === low ? 60 : 106 - (price - low) / (high - low) * 92;
+    const has_live_price = active && isConnected && live.length > 0 && latest !== undefined;
 
     return (
         <div className='mw-market-insight'>
             <div className='mw-market-insight__chart' aria-label={localize('Volatility 100 Index, five-second candles')}>
                 <svg viewBox='0 0 384 120' preserveAspectRatio='none' role='img' aria-label={localize('Live candlestick chart')}>
+                    {has_live_price && latest !== undefined && (
+                        <line className='mw-market-insight__price-line' x1='0' x2='384' y1={y(latest)} y2={y(latest)} />
+                    )}
                     {candles.map((candle, i) => {
                         const color = candle.close >= candle.open ? '#19d3a5' : '#ff6575';
                         const x = (CANDLE_COUNT - candles.length + i) * 16 + 8;
@@ -92,6 +96,7 @@ const MarketInsight = observer(() => {
                             <g key={candle.epoch} className={'mw-market-insight__candle' + (newest ? ' mw-market-insight__candle--latest' : '')} style={{ transform: 'translateX(' + x + 'px)' }}>
                                 <rect x='-0.7' y={y(candle.high)} width='1.4' height={Math.max(1, y(candle.low) - y(candle.high))} fill={color} />
                                 <rect x='-4' y={Math.min(y(candle.open), y(candle.close))} width='8' height={Math.max(1.8, Math.abs(y(candle.open) - y(candle.close)))} rx='0.7' fill={color} />
+                                {newest && has_live_price && <circle className='mw-market-insight__price-dot' cx='0' cy={y(candle.close)} r='2.4' />}
                             </g>
                         );
                     })}

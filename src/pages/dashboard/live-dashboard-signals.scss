@@ -4,7 +4,15 @@
     color: #14283a; box-shadow: 0 0.3rem 1.1rem rgb(15 56 69 / 6%);
     &__heading { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
     h2 { display: flex; align-items: center; gap: 1rem; font-size: 2.2rem; margin: 0; font-weight: 800; color: #14283a; }
-    &__dot { width: 1.2rem; height: 1.2rem; flex: none; border-radius: 50%; background: #9caab0; &.is-live { background: #00aeb2; box-shadow: 0 0 0 0.4rem #c0edeb; animation: mw-dashboard-pulse 2s ease-out infinite; } }
+    &__radar {
+        width: 3.5rem; height: 2.8rem; flex: none; color: #91a6ad; overflow: visible;
+        &.is-live { color: #009da5; }
+        &.is-searching {
+            .mw-dashboard-signals__radar-core { animation: mw-dashboard-radio-core 1.8s ease-in-out infinite; transform-origin: 20px 16px; }
+            .mw-dashboard-signals__radar-inner { animation: mw-dashboard-radio-wave 1.8s ease-in-out infinite; }
+            .mw-dashboard-signals__radar-outer { animation: mw-dashboard-radio-wave 1.8s 0.32s ease-in-out infinite; }
+        }
+    }
     &__count { border-radius: 2rem; padding: 0.65rem 1.1rem; background: #d1f0ed; color: #087b81; font-size: 1.3rem; font-weight: 700; white-space: nowrap; }
     &__status, &__note { font-size: 1.2rem; line-height: 1.45; color: #536f7a; margin: 0.8rem 0; }
     &__empty { padding: 2rem; border: 1px solid #d6e7e7; background: #fff; border-radius: 1rem; color: #536f7a; font-size: 1.4rem; }
@@ -29,12 +37,29 @@
     }
     &__confirm-actions { display: flex; gap: 0.8rem; > button:first-child { background: #fff; border: 1px solid #ced9df; border-radius: 0.6rem; padding: 0 1rem; cursor: pointer; } }
 }
-@keyframes mw-dashboard-pulse { 0% { box-shadow: 0 0 0 0 rgb(0 174 178 / 35%); } 75%,100% { box-shadow: 0 0 0 0.8rem rgb(0 174 178 / 0%); } }
+// The dot and successive bracket pairs light in sequence like a radio
+// searching for a network. The actual signal count is still feed-derived.
+@keyframes mw-dashboard-radio-core {
+    0%, 100% { opacity: 0.8; transform: scale(0.9); }
+    25% { opacity: 1; transform: scale(1.16); }
+    55% { opacity: 0.85; transform: scale(1); }
+}
+@keyframes mw-dashboard-radio-wave {
+    0%, 100% { opacity: 0.34; }
+    35% { opacity: 1; }
+    65% { opacity: 0.64; }
+}
 @media (width <= 768px) {
-    .mw-dashboard-signals { padding: 1.1rem; h2 { font-size: 1.8rem; } &__count { font-size: 1.15rem; } }
+    .mw-dashboard-signals {
+        padding: 1.1rem;
+        &__heading { gap: 0.5rem; }
+        h2 { font-size: 1.8rem; gap: 0.55rem; }
+        &__radar { width: 2.9rem; height: 2.35rem; }
+        &__count { font-size: 1.15rem; padding: 0.5rem 0.7rem; }
+    }
     .mw-dashboard-signal { padding: 1.2rem; h3 { font-size: 1.5rem; } &__stats > div { font-size: 1.2rem; } }
 }
 @media (prefers-reduced-motion: reduce) {
-    .mw-dashboard-signals__dot.is-live { animation: none; }
+    .mw-dashboard-signals__radar * { animation: none !important; }
     .mw-dashboard-signal__track > span { transition: none; }
 }
