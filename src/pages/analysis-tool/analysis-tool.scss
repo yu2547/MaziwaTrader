@@ -176,9 +176,15 @@ $analysis-tab-navy: #1e3a8a;
     &__actions {
         display: flex;
         align-items: center;
-        justify-content: center;
+        justify-content: flex-start;
         gap: 1rem;
         flex-wrap: wrap;
+        // Match the reference's inset above the market selector on wide screens.
+        padding-inline-start: min(18%, 34rem);
+
+        @media (width <= 768px) {
+            padding-inline-start: 0;
+        }
     }
 
     // Over everything while the window is still empty. Deliberately transparent
