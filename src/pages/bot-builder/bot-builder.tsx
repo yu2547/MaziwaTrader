@@ -3,6 +3,7 @@ import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
 import { botNotification } from '@/components/bot-notification/bot-notification';
 import { notification_message } from '@/components/bot-notification/bot-notification-utils';
+import { DBOT_TABS } from '@/constants/bot-contents';
 import { useStore } from '@/hooks/useStore';
 import { localize } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
@@ -17,7 +18,7 @@ const BotBuilder = observer(() => {
     const { dashboard, app, run_panel, toolbar, quick_strategy, blockly_store } = useStore();
     const { active_tab, active_tour, is_preview_on_popup } = dashboard;
     const { is_open } = quick_strategy;
-    const { is_running } = run_panel;
+    const { is_running, toggleDrawer } = run_panel;
     const { is_loading } = blockly_store;
     const is_blockly_listener_registered = React.useRef(false);
     const is_blockly_delete_listener_registered = React.useRef(false);
@@ -34,6 +35,37 @@ const BotBuilder = observer(() => {
         onMount();
         return () => onUnmount();
     }, [onMount, onUnmount]);
+
+    // Show the desktop results column when entering the editor. The drawer
+    // state is not a dependency, so it can still be collapsed by the user.
+    React.useEffect(() => {
+        if (active_tab === DBOT_TABS.BOT_BUILDER && isDesktop && !is_preview_on_popup && !active_tour) {
+            toggleDrawer(true);
+        }
+    }, [active_tab, active_tour, isDesktop, is_preview_on_popup, toggleDrawer]);
+
+    React.useEffect(() => {
+        if (active_tab !== DBOT_TABS.BOT_BUILDER || !isDesktop || is_preview_on_popup) return undefined;
+
+        const workspace_element = el_ref.current;
+        const content = workspace_element?.closest<HTMLElement>('.main-body');
+        const layout = workspace_element?.closest<HTMLElement>('.layout');
+        if (!workspace_element || !content || !layout) return undefined;
+
+        const resizeWorkspace = () => {
+            layout.style.setProperty('--mw-builder-content-top', `${content.getBoundingClientRect().top}px`);
+            if (window.Blockly?.derivWorkspace) blockly_store.setContainerSize();
+        };
+        const resize_observer = new ResizeObserver(resizeWorkspace);
+        resize_observer.observe(content);
+        resize_observer.observe(workspace_element);
+        resizeWorkspace();
+
+        return () => {
+            resize_observer.disconnect();
+            layout.style.removeProperty('--mw-builder-content-top');
+        };
+    }, [active_tab, blockly_store, isDesktop, is_loading, is_preview_on_popup]);
 
     React.useEffect(() => {
         const workspace = window.Blockly?.derivWorkspace;

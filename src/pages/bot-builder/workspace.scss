@@ -32,3 +32,83 @@
     touch-action: none;
     overflow: hidden;
 }
+
+// The shell already supplies navigation. On desktop the editor starts below
+// it, with a separate results column and a compact execution control.
+@include desktop-screen {
+    .layout:has(.bot-builder--active) {
+        --mw-builder-panel-width: 0px;
+
+        &:has(.run-panel__container.dc-drawer--open) {
+            --mw-builder-panel-width: 36.6rem;
+        }
+
+        .main-body {
+            min-height: 0;
+            padding-bottom: 3.6rem;
+            overflow: hidden;
+        }
+
+        .bot-dashboard,
+        .main {
+            height: 100%;
+        }
+
+        .bot-builder {
+            top: 1.8rem;
+            bottom: 0;
+            width: calc(100% - 3.2rem - var(--mw-builder-panel-width));
+            height: auto;
+        }
+
+        #scratch_div,
+        .injectionDiv {
+            width: 100%;
+            height: 100%;
+        }
+
+        .mw-exec-bar {
+            top: calc(var(--mw-builder-content-top, 9.3rem) + 1.6rem);
+            inset-inline-end: 1.6rem;
+            width: 35rem;
+        }
+
+        .mw-exec-bar__inner {
+            min-height: 4rem;
+            border-radius: 4px;
+            box-shadow: none;
+        }
+
+        .mw-exec-bar .animation__wrapper {
+            height: 3.8rem;
+        }
+
+        .mw-exec-bar__handle {
+            top: 0.5rem;
+            inset-inline-end: -1.6rem;
+            width: 1.6rem;
+        }
+
+        .mw-exec-bar:not(.mw-exec-bar--running) .animation__container {
+            display: none;
+        }
+
+        .mw-exec-bar__speed {
+            margin: 0.4rem 1.2rem;
+            padding: 0 0.8rem;
+            border-radius: 4px;
+        }
+
+        .run-panel__container {
+            top: calc(var(--mw-builder-content-top, 9.3rem) + 6.6rem) !important;
+            bottom: 3.6rem !important;
+            height: auto !important;
+            left: calc(100vw - 1.6rem);
+            right: 1.6rem;
+
+            &.dc-drawer--open {
+                left: calc(100vw - 3.2rem);
+            }
+        }
+    }
+}
