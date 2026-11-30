@@ -7,8 +7,8 @@ const lightMode = () => {
     };
 
     workspace.Colours.TradeParameters = {
-        colour: '#3b82f6',
-        colourSecondary: '#3b82f6',
+        colour: '#1557b0',
+        colourSecondary: '#1557b0',
         colourTertiary: '#6d7278',
     };
 
