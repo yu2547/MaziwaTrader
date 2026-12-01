@@ -683,7 +683,7 @@ const DTrader = observer(() => {
                             <InfoIcon className='mw-dt__stats-mark' />
                             <b className='mw-dt__stats-title'>{localize('Stats')}</b>
                             <div className='mw-dt__stats-list'>
-                                {details.ticks_stayed_in.slice(0, 8).map((count, index) => (
+                                {details.ticks_stayed_in.slice(0, 10).map((count, index) => (
                                     // eslint-disable-next-line react/no-array-index-key
                                     <b key={`${count}-${index}`}>{count}</b>
                                 ))}

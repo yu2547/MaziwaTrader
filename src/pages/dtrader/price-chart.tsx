@@ -20,6 +20,8 @@ import { AreaChartIcon, CloseIcon } from './icons';
 // Deriv's own chart shows a couple of hundred ticks at this zoom; more than
 // this and each tick is narrower than the line drawn for it.
 const VISIBLE_TICKS = 180;
+const DESKTOP_TICKS = 300;
+const DESKTOP_QUERY = '(min-width: 1100px)';
 const PHONE_TICKS = 11;
 const PHONE_FUTURE = 0.48;
 const PHONE_QUERY = '(max-width: 768px)';
@@ -108,6 +110,16 @@ const PriceChart = ({
     const box = useRef<HTMLDivElement>(null);
     const [size, setSize] = useState({ height: 0, width: 0 });
     const [is_types_open, setIsTypesOpen] = useState(false);
+    const [desktop_ticks, setDesktopTicks] = useState(DESKTOP_TICKS);
+    const [is_desktop, setIsDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia(DESKTOP_QUERY).matches);
+
+    useEffect(() => {
+        const query = window.matchMedia(DESKTOP_QUERY);
+        const update = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
+        setIsDesktop(query.matches);
+        query.addEventListener('change', update);
+        return () => query.removeEventListener('change', update);
+    }, []);
     const [is_phone, setIsPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia(PHONE_QUERY).matches);
 
     useEffect(() => {
@@ -119,7 +131,7 @@ const PriceChart = ({
     }, []);
 
     const compact_accumulator = is_phone && is_accumulator;
-    const visible_ticks = compact_accumulator ? PHONE_TICKS : VISIBLE_TICKS;
+    const visible_ticks = compact_accumulator ? PHONE_TICKS : is_desktop ? desktop_ticks : VISIBLE_TICKS;
 
     // Drawn in real pixels rather than a scaled viewBox, so the labels stay
     // the size they were written at whatever shape the panel is.
@@ -161,15 +173,15 @@ const PriceChart = ({
         const pad = span * 0.12;
         let top = high + pad;
         let bottom = low - pad;
-        const plot_top = compact_accumulator ? Math.min(64, plot_height * 0.2) : 0;
+        const plot_top = compact_accumulator ? Math.min(64, plot_height * 0.2) : is_desktop ? Math.min(76, plot_height * 0.16) : 0;
 
         // A close-up of actual ticks, with room above and below the quoted
         // band. Use a rounded scale rather than magnifying every tiny move.
-        if (compact_accumulator) {
+        if (compact_accumulator || is_desktop) {
             const half_band = band_levels ? Math.max(0, (band_levels.high - band_levels.low) / 2) : 0;
-            const target_span = Math.max(span * 1.24, half_band * 12, 10 ** -decimals * 8);
+            const target_span = Math.max(span * (is_desktop ? 1.55 : 1.24), half_band * (is_desktop ? 20 : 12), 10 ** -decimals * 8);
             const axis_step =
-                NICE_STEPS.find(candidate => candidate >= target_span / GRID_LINES) ??
+                NICE_STEPS.find(candidate => candidate >= target_span / (is_desktop ? 6 : GRID_LINES)) ??
                 Math.max(100, Math.ceil(target_span / (GRID_LINES * 100)) * 100);
             const centre = (high + low) / 2;
             bottom = Math.floor((centre - target_span / 2) / axis_step) * axis_step;
@@ -178,22 +190,24 @@ const PriceChart = ({
 
         const ticks_width = compact_accumulator
             ? plot_width * (1 - PHONE_FUTURE)
-            : band_levels
-              ? plot_width * (1 - FUTURE_FRACTION)
-              : plot_width;
+            : is_desktop
+              ? plot_width * 0.84
+              : band_levels
+                ? plot_width * (1 - FUTURE_FRACTION)
+                : plot_width;
         const times = shown_epochs.length === shown.length;
         const start_epoch = shown_epochs[0];
         const end_epoch = shown_epochs[shown_epochs.length - 1];
         const elapsed = end_epoch - start_epoch;
         const has_time_axis =
-            compact_accumulator && times && Number.isFinite(elapsed) && elapsed > 0 &&
+            (compact_accumulator || is_desktop) && times && Number.isFinite(elapsed) && elapsed > 0 &&
             shown_epochs.every((stamp, index) => Number.isFinite(stamp) && (index === 0 || stamp >= shown_epochs[index - 1]));
         const x = (index: number) =>
             has_time_axis
                 ? ((shown_epochs[index] - start_epoch) / elapsed) * ticks_width
                 : (index / (shown.length - 1)) * ticks_width;
         const y = (price: number) =>
-            compact_accumulator
+            (compact_accumulator || is_desktop)
                 ? plot_top + (1 - (price - bottom) / (top - bottom)) * (plot_height - plot_top)
                 : plot_height - ((price - bottom) / (top - bottom)) * plot_height;
 
@@ -217,9 +231,9 @@ const PriceChart = ({
             `${segment.points.join(' ')} L${x(segment.end)},${plot_height} L${x(segment.start)},${plot_height} Z`
         ).join(' ');
 
-        const rough = (top - bottom) / GRID_LINES;
+        const rough = (top - bottom) / (is_desktop ? Math.max(4, Math.min(8, Math.floor(plot_height / 80))) : GRID_LINES);
         const step = NICE_STEPS.find(candidate => candidate >= rough) ??
-            (compact_accumulator ? Math.max(100, Math.ceil(rough / 100) * 100) : NICE_STEPS[NICE_STEPS.length - 1]);
+            ((compact_accumulator || is_desktop) ? Math.max(100, Math.ceil(rough / 100) * 100) : NICE_STEPS[NICE_STEPS.length - 1]);
         const first = Math.ceil(bottom / step) * step;
         const grid: { label: string; y: number }[] = [];
         for (let price = first; price <= top; price += step) {
@@ -231,7 +245,7 @@ const PriceChart = ({
         let ticks: { label: string; x: number }[] = [];
         if (has_time_axis) {
             const axis_end = start_epoch + elapsed * plot_width / ticks_width;
-            const rough_time = (axis_end - start_epoch) / Math.max(2, Math.min(4, Math.floor(plot_width / 64)));
+            const rough_time = (axis_end - start_epoch) / (is_desktop ? Math.max(4, Math.floor(plot_width / 105)) : Math.max(2, Math.min(4, Math.floor(plot_width / 64))));
             const time_step = TIME_STEPS.find(candidate => candidate >= rough_time) ??
                 Math.ceil(rough_time / 600) * 600;
             for (let epoch = Math.ceil(start_epoch / time_step) * time_step; epoch <= axis_end; epoch += time_step) {
@@ -299,7 +313,18 @@ const PriceChart = ({
             rising: spot >= shown[0],
             ticks,
         };
-    }, [band_distance, barriers, closed, compact_accumulator, contract, decimals, shown, shown_epochs, size]);
+    }, [band_distance, barriers, closed, compact_accumulator, contract, decimals, is_desktop, shown, shown_epochs, size]);
+
+    const exportTicks = () => {
+        if (!shown.length || shown_epochs.length !== shown.length) return;
+        const data = ['epoch_utc,price', ...shown.map((price, index) => `${shown_epochs[index]},${price.toFixed(decimals)}`)].join('\n');
+        const url = URL.createObjectURL(new Blob([data], { type: 'text/csv;charset=utf-8' }));
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = 'manual-trader-ticks.csv';
+        anchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
 
     return (
         <div className={`mw-dt__chart${compact_accumulator ? ' mw-dt__chart--compact-accumulator' : ''}`} ref={box}>
@@ -318,7 +343,7 @@ const PriceChart = ({
                             which is white at a tenth over it - a wash you can
                             just see, not the grey mass a heavier fill draws. */}
                         <linearGradient id='mw-dt-fill' x1='0' y1='0' x2='0' y2='1'>
-                            <stop offset='0%' stopColor='currentColor' stopOpacity='0.1' />
+                            <stop offset='0%' stopColor='currentColor' stopOpacity={is_desktop ? '0.17' : '0.1'} />
                             <stop offset='100%' stopColor='currentColor' stopOpacity='0.01' />
                         </linearGradient>
 
@@ -357,7 +382,7 @@ const PriceChart = ({
                                 className='mw-dt__chart-axis'
                                 x={tick.x}
                                 y={size.height - 6}
-                                textAnchor={compact_accumulator ? (tick.x > drawing.plot_width - 25 ? 'end' : tick.x < 25 ? 'start' : 'middle') : index === 0 ? 'start' : 'middle'}
+                                textAnchor={compact_accumulator || is_desktop ? (tick.x > drawing.plot_width - 25 ? 'end' : tick.x < 25 ? 'start' : 'middle') : index === 0 ? 'start' : 'middle'}
                             >
                                 {tick.label}
                             </text>
@@ -540,7 +565,7 @@ const PriceChart = ({
                         dashed line across to it, and Deriv's price beside it. */}
                     <line
                         className='mw-dt__chart-now'
-                        x1={compact_accumulator ? drawing.last.x : 0}
+                        x1={compact_accumulator || is_desktop ? drawing.last.x : 0}
                         x2={drawing.plot_width}
                         y1={drawing.last.y}
                         y2={drawing.last.y}
@@ -596,6 +621,19 @@ const PriceChart = ({
                 <i>{localize('1 T')}</i>
                 <AreaChartIcon />
             </button>
+
+            {is_desktop && (
+                <>
+                    <div className='mw-dt__chart-tools'>
+                        <button type='button' aria-label={localize('Download visible ticks')} title={localize('Download visible ticks')} onClick={exportTicks} disabled={!shown.length || shown_epochs.length !== shown.length}>↓</button>
+                    </div>
+                    <div className='mw-dt__chart-zoom'>
+                        <button type='button' aria-label={localize('Zoom in')} title={localize('Zoom in')} disabled={desktop_ticks <= 60} onClick={() => setDesktopTicks(value => Math.max(60, Math.round(value * 0.7)))}>+</button>
+                        <button type='button' aria-label={localize('Reset chart zoom')} title={localize('Reset chart zoom')} onClick={() => setDesktopTicks(DESKTOP_TICKS)}>⊙</button>
+                        <button type='button' aria-label={localize('Zoom out')} title={localize('Zoom out')} disabled={desktop_ticks >= 900} onClick={() => setDesktopTicks(value => Math.min(900, Math.round(value / 0.7)))}>−</button>
+                    </div>
+                </>
+            )}
 
             {is_types_open &&
                 createPortal(

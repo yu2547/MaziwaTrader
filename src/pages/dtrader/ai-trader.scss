@@ -265,3 +265,52 @@
     .mw-ai-trader__beam { animation: none; }
     .mw-ai-trader__histogram i, .mw-ai-trader__markets em { transition: none; }
 }
+
+
+.mw-ai-trader__random-note {
+    margin: 0.8rem 0 0;
+    color: #b4a9c8;
+    font-size: 0.95rem;
+    line-height: 1.35;
+    text-align: center;
+}
+.mw-ai-trader__entry-digit { color: #f9cb73; font-weight: 700; }
+.mw-ai-trader__market--checking { opacity: 0.65; }
+.mw-ai-trader__controls > header .mw-ai-trader__account--demo { background: #14534b; color: #a4f9e1; }
+
+@media (width >= 1100px) {
+    .mw-ai-trader {
+        inset-block-start: 1.35rem;
+        inset-inline-end: 0.6rem;
+        gap: 0.6rem;
+
+        &__toggle {
+            min-height: 3.4rem;
+            min-width: 6.4rem;
+            padding: 0.35rem 0.8rem;
+            box-shadow: 0 2px 7px rgb(0 0 0 / 22%);
+        }
+
+        &__dock {
+            width: 31.5rem;
+            max-height: min(75vh, 76rem);
+            padding: 0.2rem 0.35rem 0.6rem;
+            gap: 0.65rem;
+        }
+
+        &__controls {
+            padding: 0.9rem;
+            border-radius: 1rem;
+        }
+
+        &__engine {
+            width: 22rem;
+            border-radius: 1rem;
+        }
+
+        &__fields input { height: 3.2rem; }
+        &__start, &__find { min-height: 3.2rem; margin-block-start: 0.6rem; }
+        &__markets { max-height: 19rem; }
+        &__markets > div { min-height: 2.05rem; }
+    }
+}

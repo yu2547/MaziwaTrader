@@ -17,7 +17,16 @@ type TResult = { id: number; label: string; market: string; profit: number; curr
 const WINDOW = 120;
 const MAX_TRADES = 20;
 const EMPTY_STATS: TStats = { trades: 0, wins: 0, losses: 0, profit: 0 };
-const FRESH_MS = 2500;
+const FRESH_MS = 3500;
+
+// Keep the visible market order stable while the leading market and real digits change.
+const marketOrder = (symbol: string) => {
+    if (symbol === '1HZ100V') return 0;
+    const fast = /^1HZ(\d+)V$/.exec(symbol);
+    const normal = /^R_(\d+)$/.exec(symbol);
+    const jump = /^JD(\d+)$/.exec(symbol);
+    return fast ? 100 + Number(fast[1]) : normal ? 1000 + Number(normal[1]) : jump ? 2000 + Number(jump[1]) : 3000;
+};
 
 const ruleFor = (digit: number): TRule | null => {
     if (digit >= 0 && digit <= 2) {
@@ -96,6 +105,8 @@ const AiTrader = ({ account_id, account_kind, currency, feed, getAccountId, is_c
     const [checked, setChecked] = useState(0);
     const [snapshot, setSnapshot] = useState<TRanked[]>([]);
     const [session_currency, setSessionCurrency] = useState(currency);
+    const [session_account_id, setSessionAccountId] = useState(account_id);
+    const previous_account = useRef(account_id);
 
     const markets = useRef(new Map<string, TMarket>());
     const session = useRef<TSession | null>(null);
@@ -139,7 +150,14 @@ const AiTrader = ({ account_id, account_kind, currency, feed, getAccountId, is_c
 
     useEffect(() => {
         const current = session.current;
-        if (current && (!is_connected || account_id !== current.account_id || currency !== current.currency)) {
+        const switched = previous_account.current !== account_id;
+        previous_account.current = account_id;
+        if (switched) {
+            stop(pending.current || requesting.current
+                ? 'Account switched. Previous account order must be confirmed before starting again.'
+                : 'Account switched. Press Start AI to begin on this account.');
+            setFocus('');
+        } else if (current && (!is_connected || account_id !== current.account_id || currency !== current.currency)) {
             stop('Connection or account changed. Check open positions before starting again.');
         }
     }, [account_id, currency, is_connected, stop]);
@@ -150,7 +168,7 @@ const AiTrader = ({ account_id, account_kind, currency, feed, getAccountId, is_c
     const eligible = useMemo(() => symbols.filter(item =>
         item.is_trading_suspended !== 1 && item.exchange_is_open !== 0 &&
         (item.market === 'synthetic_index' || /^(R_\d+|1HZ\d+V|JD\d+)$/.test(item.underlying_symbol))
-    ).sort((a, b) => Number(b.underlying_symbol === selected_symbol) - Number(a.underlying_symbol === selected_symbol)), [symbols, selected_symbol]);
+    ).sort((a, b) => marketOrder(a.underlying_symbol) - marketOrder(b.underlying_symbol)), [symbols]);
 
     // Do not rebuild every subscription when the user changes their manual
     // chart: the scanner's market list and the chart are independent.
@@ -159,7 +177,9 @@ const AiTrader = ({ account_id, account_kind, currency, feed, getAccountId, is_c
     useEffect(() => { eligible_ref.current = eligible; }, [eligible]);
 
     useEffect(() => {
-        if (!is_open || !is_connected) return undefined;
+        // Public read-only scan starts as soon as Manual Trader loads, not on Start AI.
+        // The gold button only reveals the already-warmed market analysis.
+        if (!is_connected || !scan_key) return undefined;
         let cancelled = false;
         const releases: (() => void)[] = [];
         const book = markets.current;
@@ -213,7 +233,7 @@ const AiTrader = ({ account_id, account_kind, currency, feed, getAccountId, is_c
             releases.forEach(release => release());
             book.clear();
         };
-    }, [feed, is_connected, is_open, scan_key]);
+    }, [feed, is_connected, scan_key]);
 
     // Only confirmed settlements from our own contract IDs update these
     // figures. Manual trades, bot trades and hypothetical signals never do.
@@ -341,6 +361,7 @@ const AiTrader = ({ account_id, account_kind, currency, feed, getAccountId, is_c
         setStats({ ...EMPTY_STATS });
         setResults([]);
         setSessionCurrency(currency);
+        setSessionAccountId(account_id);
         setIsEngineOpen(true);
         session.current = { account_id, currency, stake: amount, tp, sl, started: Date.now(), attempts: 0 };
         setRunning(true);
@@ -369,17 +390,27 @@ const AiTrader = ({ account_id, account_kind, currency, feed, getAccountId, is_c
     const max_count = Math.max(1, ...counts);
     const rule = active_market?.rule;
     const is_locked = running || busy || pending_id !== null;
-    const rate = stats.trades ? Math.round(stats.wins / stats.trades * 100) : 0;
+    const own_session = session_account_id === account_id;
+    const shown_stats = own_session ? stats : EMPTY_STATS;
+    const shown_results = own_session ? results : [];
+    const shown_currency = own_session ? session_currency : currency;
+    const rate = shown_stats.trades ? Math.round(shown_stats.wins / shown_stats.trades * 100) : 0;
+    const rows = [...snapshot].sort((a, b) => marketOrder(a.symbol) - marketOrder(b.symbol));
+    const waiting_rows = checked < eligible.length ? eligible.filter(item =>
+        /^(R_\d+|1HZ\d+V|JD\d+)$/.test(item.underlying_symbol) && !snapshot.some(row => row.symbol === item.underlying_symbol)
+    ) : [];
+    const account_label = account_kind === 'demo' ? 'Demo' : account_kind === 'real' ? 'Real' : 'Guest';
+    const engine_running = running && own_session;
 
     return (
         <div className='mw-ai-trader'>
             <button type='button' className='mw-ai-trader__toggle' aria-expanded={is_open} onClick={toggle}>
-                <span aria-hidden='true'>✦</span> AI {running && <small>LIVE</small>}
+                <span aria-hidden='true'>✦</span> AI {engine_running && <small>LIVE</small>}
             </button>
             {is_open && (
                 <div className='mw-ai-trader__dock'>
                     <section className='mw-ai-trader__controls' aria-label='AI Trader'>
-                        <header><b>✦ AI Trader</b><small>{account_kind ? account_kind.charAt(0).toUpperCase() + account_kind.slice(1) : 'Guest'}</small></header>
+                        <header><b>✦ AI Trader</b><small className={account_kind === 'demo' ? 'mw-ai-trader__account--demo' : undefined}>{account_label}</small></header>
                         <div className='mw-ai-trader__fields'>
                             <label>Stake<input aria-label='AI stake' inputMode='decimal' type='number' min='0.01' step='0.01' value={stake} disabled={is_locked} onChange={e => setStake(e.target.value)} /></label>
                             <label>Take profit<input aria-label='AI session take profit' inputMode='decimal' type='number' min='0' step='0.01' value={take_profit} placeholder='OFF' disabled={is_locked} onChange={e => setTakeProfit(e.target.value)} /></label>
@@ -392,11 +423,11 @@ const AiTrader = ({ account_id, account_kind, currency, feed, getAccountId, is_c
                         <button type='button' className={`mw-ai-trader__start${running ? ' mw-ai-trader__start--stop' : ''}`} disabled={!running && (busy || pending_id !== null)} onClick={() => running ? stop('Stopped by user. No new trades will be sent.') : start()}>
                             {running ? '■ Stop AI' : busy || pending_id !== null ? 'Awaiting confirmation...' : '▶ Start AI'}
                         </button>
-                        <p className='mw-ai-trader__risk'>1 tick per order · max {MAX_TRADES} orders/session · capital at risk</p>
+                        <p className='mw-ai-trader__risk'>Independent digit strategy · 1 tick · max {MAX_TRADES} trades/session</p>
                     </section>
                     {is_engine_open && (
                         <section className='mw-ai-trader__engine' aria-label='AI Engine'>
-                            <header><b><i className={running ? 'mw-ai-trader__dot--live' : ''} /> AI Engine</b><small>{running ? 'LIVE' : 'IDLE'}</small><button type='button' aria-label='Close AI Engine' onClick={() => setIsEngineOpen(false)}>×</button></header>
+                            <header><b><i className={running ? 'mw-ai-trader__dot--live' : ''} /> AI Engine</b><small>{engine_running ? 'LIVE' : 'IDLE'}</small><button type='button' aria-label='Close AI Engine' onClick={() => setIsEngineOpen(false)}>×</button></header>
                             <div className='mw-ai-trader__beam' />
                             <p className='mw-ai-trader__caption'>Last digits {active_market ? '· ' + active_market.name : ''}</p>
                             <div className='mw-ai-trader__digits'>
@@ -410,23 +441,41 @@ const AiTrader = ({ account_id, account_kind, currency, feed, getAccountId, is_c
                                 {counts.map((count, digit) => <div key={digit}><i style={{ height: `${count ? Math.max(5, count / max_count * 100) : 0}%` }} className={digit === last ? 'mw-ai-trader__bar--last' : ''} /><span>{digit}</span></div>)}
                             </div>
                             <div className='mw-ai-trader__signal'>
-                                <b>{rule ? rule.label : 'Waiting'}</b>
+                                <b>{rule ? rule.label : 'Waiting'}{rule && active_market && active_market.sample > 0 ? ' · ' + Math.round(active_market.rate * 100) + '% historical hits' : ''}</b>
                                 <p>{rule ? `Last digit ${last}. ${rule.label} wins if the next digit is ${rule.contract_type === 'DIGITOVER' ? (rule.barrier + 1) + '–9' : '0–' + (rule.barrier - 1)}. Historical rule hits are not predictions.` : 'Watching for a low (0–2) or high (7–9) digit.'}</p>
                             </div>
                             <p className='mw-ai-trader__status' role='status'>{status}</p>
                             {!running && trade.error_message && status.startsWith('Purchase') && <p className='mw-ai-trader__status'>{trade.error_message}</p>}
                             <div className='mw-ai-trader__stats'>
-                                <div>Trades<b>{stats.trades}</b></div><div>Wins<b className='mw-ai-trader__win'>{stats.wins}</b></div><div>Losses<b className='mw-ai-trader__loss'>{stats.losses}</b></div><div>Rate<b>{rate}%</b></div>
+                                <div>Trades<b>{shown_stats.trades}</b></div><div>Wins<b className='mw-ai-trader__win'>{shown_stats.wins}</b></div><div>Losses<b className='mw-ai-trader__loss'>{shown_stats.losses}</b></div><div>Rate<b>{rate}%</b></div>
                             </div>
-                            <div className='mw-ai-trader__pl'>Session P/L {money(stats.profit, session_currency)}</div>
-                            <p className='mw-ai-trader__caption'>Supported markets · rule hit rate</p>
+                            <div className='mw-ai-trader__pl'>Session P/L {money(shown_stats.profit, shown_currency)}</div>
+                            <p className='mw-ai-trader__caption'>All supported volatilities · rule hit rate</p>
                             <p className='mw-ai-trader__progress'>{live.length} live · {checked}/{eligible.length} checked</p>
                             <div className='mw-ai-trader__markets'>
-                                {snapshot.map(item => <div key={item.symbol} className={item.symbol === active_market?.symbol ? 'mw-ai-trader__market--active' : ''}>
-                                    <b title={item.symbol}>{item.name}</b><span>{item.ticks[item.ticks.length - 1]?.digit ?? '–'}</span><i><em style={{ width: `${item.rate * 100}%` }} /></i><span title={`${item.sample} observed signals`}>{item.sample ? Math.round(item.rate * 100) + '%' : '–'}<small>{item.sample} obs.</small></span>
+                                {rows.map(item => {
+                                    const fresh = live.some(market => market.symbol === item.symbol);
+                                    const digit = item.ticks[item.ticks.length - 1]?.digit;
+                                    return (
+                                        <div key={item.symbol} className={item.symbol === active_market?.symbol ? 'mw-ai-trader__market--active' : ''}>
+                                            <b title={item.symbol}>{item.name}</b>
+                                            <span className={digit !== undefined && (digit <= 2 || digit >= 7) ? 'mw-ai-trader__entry-digit' : ''}>{digit ?? '–'}</span>
+                                            <i><em style={{ width: `${item.rate * 100}%` }} /></i>
+                                            <span title={`${item.sample} observed signals; ${fresh ? 'live' : 'waiting for fresh ticks'}`}>
+                                                {item.sample ? Math.round(item.rate * 100) + '%' : '–'}
+                                                <small>{fresh ? item.sample + ' obs.' : 'Waiting'}</small>
+                                            </span>
+                                        </div>
+                                    );
+                                })}
+                                {waiting_rows.map(item => <div key={item.underlying_symbol} className='mw-ai-trader__market--checking'>
+                                    <b>{labelFor(item.underlying_symbol, item.underlying_symbol_name || item.underlying_symbol)}</b>
+                                    <span>–</span><i /><span>–<small>Checking</small></span>
                                 </div>)}
+                                {rows.length === 0 && waiting_rows.length === 0 && <p className='mw-ai-trader__progress'>Waiting for market data...</p>}
                             </div>
-                            {results.length > 0 && <div className='mw-ai-trader__results'>{results.map(result => <div key={result.id} className={result.profit >= 0 ? 'mw-ai-trader__win' : 'mw-ai-trader__loss'}><span>{result.profit > 0 ? '✓' : result.profit < 0 ? '×' : '–'} {result.label} · {result.market}</span><b>{money(result.profit, result.currency)}</b></div>)}</div>}
+                            {shown_results.length > 0 && <div className='mw-ai-trader__results'>{shown_results.map(result => <div key={result.id} className={result.profit >= 0 ? 'mw-ai-trader__win' : 'mw-ai-trader__loss'}><span>{result.profit > 0 ? '✓' : result.profit < 0 ? '×' : '–'} {result.label} · {result.market}</span><b>{money(result.profit, result.currency)}</b></div>)}</div>}
+                            <p className='mw-ai-trader__random-note'>Digits are random. Trade with care. Percentages are observed historical rule hits, not predictions.</p>
                         </section>
                     )}
                 </div>
