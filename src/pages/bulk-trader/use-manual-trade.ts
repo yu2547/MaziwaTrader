@@ -309,7 +309,8 @@ const useManualTrade = () => {
                 payout_per_point,
                 limit_order,
             }: TPlaceTradeParams,
-            on_contract?: (contract_id: number) => void
+            on_contract?: (contract_id: number) => void,
+            can_buy?: () => boolean
         ) => {
             const api = api_base.api;
             if (!api) {
@@ -357,6 +358,9 @@ const useManualTrade = () => {
                 if (!Number.isFinite(price) || price <= 0) {
                     throw new Error('Deriv returned no valid ask price. No contract was purchased.');
                 }
+
+                // An explicitly stopped AI session must not buy a proposal that returned late.
+                if (can_buy && (!can_buy() || api !== api_base.api || !api_base.is_authorized)) return false;
 
                 let buy_response: TBuyReply;
                 try {
@@ -447,7 +451,12 @@ const useManualTrade = () => {
      * buy, since an unanswered buy may already have been accepted.
      */
     const placeTrades = useCallback(
-        async (params: TPlaceTradeParams, count: number, on_contract?: (contract_id: number) => void) => {
+        async (
+            params: TPlaceTradeParams,
+            count: number,
+            on_contract?: (contract_id: number) => void,
+            can_buy?: () => boolean
+        ) => {
             const attempts = Math.floor(count);
             if (!Number.isFinite(attempts) || attempts < 1 || !Number.isFinite(params.stake) || params.stake <= 0) {
                 if (is_mounted.current) setErrorMessage('Enter a positive stake and a whole-number trade count.');
@@ -468,8 +477,8 @@ const useManualTrade = () => {
                 let opened = 0;
                 let consecutiveFailures = 0;
                 for (let i = 0; i < attempts; i += 1) {
-                    if (stop_batch_for_rate_limit.current || !is_mounted.current) break;
-                    const placed = await placeTrade(params, on_contract);
+                    if (stop_batch_for_rate_limit.current || !is_mounted.current || (can_buy && !can_buy())) break;
+                    const placed = await placeTrade(params, on_contract, can_buy);
                     if (placed) {
                         opened += 1;
                         consecutiveFailures = 0;

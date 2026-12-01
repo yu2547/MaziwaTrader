@@ -131,3 +131,14 @@
         animation: none;
     }
 }
+
+
+// Keep the desktop purple scanner in the lower left of the chart, separate
+// from the gold Manual Trader AI. Saved user-dragged positions still win.
+@media (width >= 1100px) {
+    body:has(.mw-dt) .mw-exec-bar__ai {
+        inset-inline: clamp(10rem, 8.1vw, 17rem) auto;
+        top: auto;
+        bottom: 12rem;
+    }
+}

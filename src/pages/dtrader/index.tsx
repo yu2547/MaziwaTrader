@@ -12,6 +12,7 @@ import { getLastDigit, toDecimalPlaces } from '@/utils/market-data/last-digit';
 import { TActiveSymbol, TContractForSymbol } from '@/utils/market-data/public-market-feed';
 import { useTranslations } from '@deriv-com/translations';
 import useManualTrade from '../bulk-trader/use-manual-trade';
+import AiTrader from './ai-trader';
 import DigitCircles from './digit-circles';
 import DTraderLoader from './dtrader-loader';
 import { ArrowUpIcon, ChevronRightIcon, InfoIcon, MinusIcon, PlusIcon } from './icons';
@@ -56,6 +57,7 @@ const DTrader = observer(() => {
     const { client, oauth_session } = useStore() ?? {};
     const { localize } = useTranslations();
     const trade = useManualTrade();
+    const [ai_active, setAiActive] = useState(false);
 
     const [symbols, setSymbols] = useState<TActiveSymbol[]>([]);
     const [symbol, setSymbol] = useState(DEFAULT_SYMBOL);
@@ -92,15 +94,25 @@ const DTrader = observer(() => {
     const [toast, setToast] = useState<{ amount: string; kind: 'closed' | 'opened'; title: string } | null>(null);
     const [is_types_open, setIsTypesOpen] = useState(false);
     const [is_learn_open, setIsLearnOpen] = useState(false);
+    const [is_ticket_expanded, setIsTicketExpanded] = useState(false);
     /** Which of the ticket's marks is open, when one is. */
     const [info, setInfo] = useState<'growth' | 'take_profit' | null>(null);
     /** Phone only: the chart and the digit rings share one slot, as on Deriv. */
-    const [stage, setStage] = useState<'chart' | 'digits'>('digits');
+    const [stage, setStage] = useState<'chart' | 'digits'>(() =>
+        typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches ? 'chart' : 'digits'
+    );
 
     const type = findTradeType(type_id);
     const is_logged_in = Boolean(oauth_session?.is_authenticated || client?.is_logged_in);
     const has_session = is_logged_in || Boolean(getStoredAccessToken() || V2GetActiveToken());
     const currency = oauth_session?.currency || (is_logged_in && (client?.currency as string)) || 'USD';
+    const getAccountId = () => oauth_session?.is_authenticated ? oauth_session.account_id : client?.is_logged_in ? client.loginid : '';
+    const account_id = getAccountId();
+    const account_kind = oauth_session?.is_authenticated
+        ? oauth_session.account_type
+        : client?.is_logged_in && client.loginid
+          ? client.is_virtual ? 'demo' : 'real'
+          : '';
 
     /**
      * Both sides, priced at once and re-priced on their own, because both are
@@ -483,6 +495,7 @@ const DTrader = observer(() => {
 
     /** Buys exactly what was quoted on that side - the priced request, sent to be bought. */
     const buy = async (side_index: number) => {
+        if (ai_active || trade.is_placing) return;
         setBought(null);
         if (!has_session) {
             redirectToLogin(false);
@@ -569,6 +582,19 @@ const DTrader = observer(() => {
                         symbol={symbol}
                         symbols={symbols}
                     />
+                    <AiTrader
+                        account_id={account_id}
+                        account_kind={account_kind}
+                        currency={currency}
+                        feed={feed}
+                        getAccountId={getAccountId}
+                        is_connected={isConnected}
+                        manual_busy={is_running}
+                        onActiveChange={setAiActive}
+                        selected_symbol={symbol}
+                        symbols={symbols}
+                        trade={trade}
+                    />
 
                     {/* What the recording says over the chart when a trade
                         opens and when one closes: what it was and what it was
@@ -597,6 +623,7 @@ const DTrader = observer(() => {
                                 contract={running}
                                 decimals={decimals}
                                 epochs={epochs}
+                                is_accumulator={type.id === 'accumulators'}
                                 prices={prices}
                             />
                         </div>
@@ -656,7 +683,7 @@ const DTrader = observer(() => {
                             <InfoIcon className='mw-dt__stats-mark' />
                             <b className='mw-dt__stats-title'>{localize('Stats')}</b>
                             <div className='mw-dt__stats-list'>
-                                {details.ticks_stayed_in.slice(0, 8).map((count, index) => (
+                                {details.ticks_stayed_in.slice(0, 10).map((count, index) => (
                                     // eslint-disable-next-line react/no-array-index-key
                                     <b key={`${count}-${index}`}>{count}</b>
                                 ))}
@@ -666,7 +693,22 @@ const DTrader = observer(() => {
                     )}
                 </section>
 
-                <aside className='mw-dt__ticket'>
+                <aside className={`mw-dt__ticket${type.id === 'accumulators' ? ' mw-dt__ticket--accumulator' : ''}${
+                    type.id === 'accumulators' && !is_ticket_expanded && !params.take_profit && info !== 'take_profit'
+                        ? ' mw-dt__ticket--compact-accumulator'
+                        : ''
+                }`}>
+                    {type.id === 'accumulators' && (
+                        <button
+                            type='button'
+                            className='mw-dt__ticket-grabber'
+                            aria-label={is_ticket_expanded ? localize('Collapse trade details') : localize('Expand trade details')}
+                            aria-expanded={is_ticket_expanded || Boolean(params.take_profit) || info === 'take_profit'}
+                            onClick={() => setIsTicketExpanded(current => !current)}
+                        >
+                            <span aria-hidden='true' />
+                        </button>
+                    )}
                     <button
                         type='button'
                         className='mw-dt__learn'
@@ -1203,7 +1245,7 @@ const DTrader = observer(() => {
                                         <button
                                             type='button'
                                             className={`mw-dt__action-btn mw-dt__action-btn--${index === 0 ? 'up' : 'down'}`}
-                                            disabled={trade.is_placing || Boolean(digit_error)}
+                                            disabled={ai_active || trade.is_placing || Boolean(digit_error)}
                                             onClick={() => buy(index)}
                                         >
                                             <TradeTypeIcon type={side.contract_type} size='sm' />
