@@ -3130,3 +3130,218 @@ $dt-chart-ground: #171b23;
         font-size: 1.1rem;
     }
 }
+
+
+// Mobile Manual Trader: full live chart and compact, expandable order ticket.
+// Desktop rules and the existing Deriv proposal / purchase path are unchanged.
+.mw-dt__market-ai,
+.mw-dt__ticket-grabber {
+    display: none;
+}
+
+@media (width <= 768px) {
+    .mw-dt__body {
+        align-content: start;
+        grid-auto-rows: max-content;
+        gap: 0.8rem;
+        padding: 0.8rem;
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+
+    .mw-dt__chart-side { gap: 0.6rem; }
+
+    .mw-dt__stage {
+        flex: none;
+        min-height: 35rem;
+        height: clamp(35rem, 55svh, 52rem);
+        margin-inline: 0;
+        background: #181c25;
+        border: 1px solid #282e38;
+    }
+
+    .mw-dt__chart { background: #181c25; }
+
+    .mw-dt__market {
+        width: calc(100% - 7.4rem);
+        max-width: none;
+        inset-block-start: 0.8rem;
+        inset-inline-start: 0.4rem;
+    }
+
+    .mw-dt__market-chip {
+        max-width: none;
+        min-height: 5.6rem;
+        padding: 0.8rem 1.1rem;
+        gap: 0.9rem;
+        border: 3px solid #101512;
+        border-radius: 5px;
+        background: #181c25;
+        box-shadow: 0 2px 7px rgb(0 0 0 / 28%);
+    }
+
+    .mw-dt__market-badge,
+    .mw-dt__market-badge svg {
+        width: 3.1rem;
+        height: 3.1rem;
+    }
+
+    .mw-dt__market-text {
+        b { font-size: clamp(1.35rem, 3.65vw, 1.7rem); }
+        i {
+            margin-block-start: 0.25rem;
+            font-size: 1.2rem;
+            color: #a2a7b1;
+        }
+    }
+
+    .mw-dt__market-ai {
+        position: absolute;
+        z-index: 4;
+        inset-block-start: 1.85rem;
+        inset-inline-end: 0.2rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45rem;
+        min-height: 3.4rem;
+        min-width: 6.2rem;
+        padding: 0.45rem 0.65rem;
+        border: 1px solid #a68b70;
+        border-radius: 999px;
+        background: #20172e;
+        color: #ffd577;
+        font-size: 1.25rem;
+        font-weight: 700;
+        cursor: pointer;
+
+        span {
+            display: grid;
+            place-items: center;
+            width: 1.9rem;
+            height: 1.9rem;
+            border-radius: 50%;
+            background: #f5c454;
+            color: #20172e;
+            font-size: 1.3rem;
+        }
+    }
+
+    .mw-dt__chart--compact-accumulator {
+        --mw-dt-line: #f0f4f9;
+
+        .mw-dt__chart-line { stroke-width: 1.15; }
+        .mw-dt__chart-grid { stroke: rgb(255 255 255 / 5%); }
+        .mw-dt__chart-dot-ring { fill: #b7dff3; opacity: 0.25; }
+        .mw-dt__chart-dot { fill: #eaf8ff; }
+        .mw-dt__chart-now { stroke: #d8e8f6; opacity: 0.8; }
+        .mw-dt__chart-barrier { stroke-width: 1.5; }
+        .mw-dt__chart-band-fill { opacity: 0.1; }
+        .mw-dt__chart-badge-text { font-size: 1.15rem; }
+    }
+
+    .mw-dt__toast { inset-block-start: 7rem; }
+
+    .mw-dt__stats {
+        min-height: 3.8rem;
+        padding: 0.7rem 0.8rem;
+        gap: 0.8rem;
+        background: #151716;
+    }
+
+    .mw-dt__stats-list { gap: 0.55rem; }
+
+    .mw-dt__ticket {
+        margin-inline: 0;
+        border: 0;
+        border-radius: 7px;
+        padding: 1.6rem 0.8rem 0.8rem;
+        background: #151716;
+        gap: 0.8rem;
+    }
+
+    .mw-dt__ticket--accumulator {
+        padding-block-start: 0.3rem;
+
+        &::before { display: none; }
+    }
+
+    .mw-dt__ticket-grabber {
+        display: flex;
+        flex: none;
+        justify-content: center;
+        align-items: center;
+        width: 100%;
+        min-height: 2.2rem;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        cursor: pointer;
+
+        span {
+            width: 3.8rem;
+            height: 0.35rem;
+            border-radius: 99px;
+            background: #414b48;
+        }
+
+        &:focus-visible { outline: 2px solid #00a9dc; }
+    }
+
+    .mw-dt__ticket--compact-accumulator {
+        .mw-dt__tp,
+        .mw-dt__quote {
+            display: none;
+        }
+    }
+
+    .mw-dt__type-head,
+    .mw-dt__growth,
+    .mw-dt__compact {
+        min-height: 4.1rem;
+        background: #0d100e;
+        border-radius: 5px;
+    }
+
+    .mw-dt__learn {
+        font-size: 1.1rem;
+        color: #c0c5c2;
+    }
+
+    .mw-dt__compact-step {
+        min-width: 3.6rem;
+        min-height: 3.6rem;
+    }
+
+    .mw-dt__compact-stake input,
+    .mw-dt__compact-stake i {
+        color: #e5e8e6;
+        font-size: 1.45rem;
+    }
+
+    .mw-dt__actions--one .mw-dt__action-btn--up {
+        min-height: 6.8rem;
+        padding: 0.8rem 1rem 1.4rem;
+        border-radius: 5px;
+        background: #00aaa7;
+        box-shadow: inset 0 -1rem #008a86;
+
+        &:disabled { opacity: 0.65; }
+    }
+
+    .mw-dt__disclaimer:not(.mw-dt__disclaimer--waiting) { position: static; }
+}
+
+@media (width <= 360px) {
+    .mw-dt__market-chip {
+        padding-inline: 0.6rem;
+        gap: 0.5rem;
+    }
+
+    .mw-dt__market-badge,
+    .mw-dt__market-badge svg {
+        width: 2.6rem;
+        height: 2.6rem;
+    }
+}

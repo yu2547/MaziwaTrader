@@ -92,10 +92,13 @@ const DTrader = observer(() => {
     const [toast, setToast] = useState<{ amount: string; kind: 'closed' | 'opened'; title: string } | null>(null);
     const [is_types_open, setIsTypesOpen] = useState(false);
     const [is_learn_open, setIsLearnOpen] = useState(false);
+    const [is_ticket_expanded, setIsTicketExpanded] = useState(false);
     /** Which of the ticket's marks is open, when one is. */
     const [info, setInfo] = useState<'growth' | 'take_profit' | null>(null);
     /** Phone only: the chart and the digit rings share one slot, as on Deriv. */
-    const [stage, setStage] = useState<'chart' | 'digits'>('digits');
+    const [stage, setStage] = useState<'chart' | 'digits'>(() =>
+        typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches ? 'chart' : 'digits'
+    );
 
     const type = findTradeType(type_id);
     const is_logged_in = Boolean(oauth_session?.is_authenticated || client?.is_logged_in);
@@ -569,6 +572,14 @@ const DTrader = observer(() => {
                         symbol={symbol}
                         symbols={symbols}
                     />
+                    <button
+                        type='button'
+                        className='mw-dt__market-ai'
+                        aria-label={localize('Open AI Market Scanner')}
+                        onClick={() => window.dispatchEvent(new Event('mw:open-entry-scanner'))}
+                    >
+                        <span aria-hidden='true'>✦</span> AI
+                    </button>
 
                     {/* What the recording says over the chart when a trade
                         opens and when one closes: what it was and what it was
@@ -597,6 +608,7 @@ const DTrader = observer(() => {
                                 contract={running}
                                 decimals={decimals}
                                 epochs={epochs}
+                                is_accumulator={type.id === 'accumulators'}
                                 prices={prices}
                             />
                         </div>
@@ -666,7 +678,22 @@ const DTrader = observer(() => {
                     )}
                 </section>
 
-                <aside className='mw-dt__ticket'>
+                <aside className={`mw-dt__ticket${type.id === 'accumulators' ? ' mw-dt__ticket--accumulator' : ''}${
+                    type.id === 'accumulators' && !is_ticket_expanded && !params.take_profit && info !== 'take_profit'
+                        ? ' mw-dt__ticket--compact-accumulator'
+                        : ''
+                }`}>
+                    {type.id === 'accumulators' && (
+                        <button
+                            type='button'
+                            className='mw-dt__ticket-grabber'
+                            aria-label={is_ticket_expanded ? localize('Collapse trade details') : localize('Expand trade details')}
+                            aria-expanded={is_ticket_expanded || Boolean(params.take_profit) || info === 'take_profit'}
+                            onClick={() => setIsTicketExpanded(current => !current)}
+                        >
+                            <span aria-hidden='true' />
+                        </button>
+                    )}
                     <button
                         type='button'
                         className='mw-dt__learn'
