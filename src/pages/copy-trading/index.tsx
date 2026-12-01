@@ -59,17 +59,18 @@ const CopyTradingPage = observer(() => {
 
     return (
         <div className='mw-copy'>
-            <button type='button' className='mw-copy__go' onClick={notWired}>
-                {localize('Start Demo to Real Copy Trading')}
-            </button>
-
-            <div className='mw-copy__panel mw-copy__tokens'>
-                <b>
-                    {clients.length === 0 && localize('No tokens')}
-                    {clients.length === 1 && localize('1 token')}
-                    {clients.length > 1 && localize('{{count}} tokens', { count: clients.length })}
-                </b>
-                <span className='mw-copy__mask'>{latest ? maskToken(latest.token) : '••••••'}</span>
+            <div className='mw-copy__panel mw-copy__panel--intro'>
+                <button type='button' className='mw-copy__go' onClick={notWired}>
+                    {localize('Start Demo to Real Copy Trading')}
+                </button>
+                <div className='mw-copy__tokens'>
+                    <b>
+                        {clients.length === 0 && localize('No tokens')}
+                        {clients.length === 1 && localize('1 token')}
+                        {clients.length > 1 && localize('{{count}} tokens', { count: clients.length })}
+                    </b>
+                    <span className='mw-copy__mask'>{latest ? maskToken(latest.token) : '••••••'}</span>
+                </div>
             </div>
 
             <div className='mw-copy__panel'>
@@ -110,7 +111,10 @@ const CopyTradingPage = observer(() => {
                 </button>
             </div>
 
-            <div className='mw-copy__panel'>
+            <div className='mw-copy__panel mw-copy__panel--clients'>
+                <b className='mw-copy__total'>
+                    {localize('Total Clients added')}: {clients.length}
+                </b>
                 {clients.length > 0 && (
                     <ul className='mw-copy__list'>
                         {clients.map(client => (
@@ -131,12 +135,9 @@ const CopyTradingPage = observer(() => {
                         ))}
                     </ul>
                 )}
-                <b className='mw-copy__total'>
-                    {localize('Total Clients added')}: {clients.length}
-                </b>
             </div>
 
-            {status && <p className='mw-copy__status'>{status}</p>}
+            {status && <p className='mw-copy__status' role='status'>{status}</p>}
         </div>
     );
 });
