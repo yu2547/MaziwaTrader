@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { redirectToLogin } from '@/components/shared';
 import { V2GetActiveToken } from '@/external/bot-skeleton/services/api/appId';
@@ -203,6 +203,17 @@ const ManualTrader = observer(() => {
     const edge = ranked.length > 1 ? ranked[0].pct - ranked[1].pct : 0;
 
     const latest = window_prices[window_prices.length - 1] ?? null;
+    const phone_chart = useMemo(() => {
+        const recent = prices.slice(-40).filter(Number.isFinite);
+        if (recent.length < 2) return null;
+        const low = Math.min(...recent);
+        const high = Math.max(...recent);
+        return recent.map((price, i) => {
+            const x = 4 + i * 352 / (recent.length - 1);
+            const y = high === low ? 40 : 75 - (price - low) * 70 / (high - low);
+            return [x, y].join(',');
+        }).join(' ');
+    }, [prices]);
     const sample_label = trade_type === 'Rise/Fall' ? Math.max(0, window_prices.length - 1) : window_prices.length;
 
     /**
@@ -298,9 +309,23 @@ const ManualTrader = observer(() => {
                         </label>
                     </header>
 
+                    <div className='mw-manual__phone-chart'>
+                        <div className='mw-manual__phone-price'>
+                            <span>{localize('Latest tick')}</span>
+                            <span className={isConnected ? 'is-connected' : ''}>{isConnected ? localize('Connected') : localize('Connecting...')}</span>
+                        </div>
+                        <strong>{latest === null ? '--' : latest.toFixed(decimals)}</strong>
+                        {phone_chart && (
+                            <svg viewBox='0 0 360 80' role='img' aria-label={localize('Recent tick prices')}>
+                                {[10, 30, 50, 70].map(y => <line key={y} x1='0' x2='360' y1={y} y2={y} stroke='#30445b' strokeDasharray='3 5' />)}
+                                <polyline points={phone_chart} fill='none' stroke='#51c7ed' strokeWidth='1.8' strokeLinejoin='round' />
+                            </svg>
+                        )}
+                    </div>
                     <div className='mw-manual__reading'>
                         <div className={`mw-manual__signal${edge >= STRONG_EDGE ? ' mw-manual__signal--strong' : ''}`}>
-                            <span>{localize('Current signal')}</span>
+                            <span className='mw-manual__desktop-label'>{localize('Current signal')}</span>
+                            <span className='mw-manual__phone-label'>{localize('Observed leader')}</span>
                             <strong>{leader ? leader.label : '--'}</strong>
                             <em>{localize('{{edge}}% edge', { edge: edge.toFixed(1) })}</em>
                         </div>
@@ -310,6 +335,7 @@ const ManualTrader = observer(() => {
                                 <div
                                     key={outcome.label}
                                     className={`mw-manual__ring${outcome === leader ? ' mw-manual__ring--lead' : ''}`}
+                                    style={{ '--mw-manual-pct': `${outcome.pct}%` } as CSSProperties}
                                 >
                                     <b>{outcome.pct.toFixed(0)}%</b>
                                     <span>{outcome.label}</span>
