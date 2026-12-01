@@ -1,0 +1,267 @@
+// Independent gold AI Trader, anchored to the Manual Trader chart only.
+.mw-ai-trader {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    z-index: 9;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.65rem;
+    color: #f3eefb;
+    font-size: 1.2rem;
+    pointer-events: none;
+
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: 0.6; }
+
+    &__toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.65rem;
+        min-height: 3.5rem;
+        padding: 0.4rem 1.2rem;
+        border: 1px solid #b09775;
+        border-radius: 999px;
+        background: #21172f;
+        color: #ffd382;
+        font-weight: 800;
+        font-size: 1.4rem;
+        pointer-events: auto;
+
+        > span {
+            display: grid;
+            place-items: center;
+            width: 2.1rem;
+            height: 2.1rem;
+            background: linear-gradient(135deg, #ffe29a, #e4a62e);
+            border-radius: 50%;
+            color: #30203a;
+        }
+
+        small { font-size: 0.9rem; color: #76f3d3; }
+    }
+
+    &__dock {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 0.65rem;
+        width: min(33rem, calc(100vw - 2rem));
+        max-height: min(67vh, 59rem);
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        pointer-events: auto;
+        padding: 0 0.2rem 0.3rem;
+    }
+
+    &__controls, &__engine {
+        width: 100%;
+        flex: none;
+        padding: 1.1rem;
+        border: 1px solid #65546b;
+        border-radius: 1.3rem;
+        background: linear-gradient(145deg, #201a30, #151120 80%);
+        box-shadow: 0 0.45rem 1.6rem rgb(0 0 0 / 28%);
+        color: #f3eefb;
+
+        > header {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            margin-block-end: 0.8rem;
+            color: #ffd18a;
+
+            b { font-size: 1.45rem; }
+            small {
+                border-radius: 999px;
+                background: #493267;
+                padding: 0.15rem 0.65rem;
+                color: #e1cfff;
+                font-size: 1.05rem;
+                font-weight: 700;
+            }
+        }
+    }
+
+    &__controls > header { justify-content: space-between; }
+
+    &__fields {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.65rem;
+
+        label {
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+            color: #b4a8c7;
+            font-size: 1rem;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+        }
+
+        input {
+            width: 100%;
+            min-width: 0;
+            height: 3.4rem;
+            padding: 0.45rem 0.65rem;
+            border: 1px solid #514276;
+            border-radius: 0.8rem;
+            background: #100e1b;
+            color: #fff;
+            font-size: 1.5rem;
+            font-weight: 700;
+            appearance: textfield;
+
+            &::placeholder { color: #fff; opacity: 1; }
+            &::-webkit-inner-spin-button, &::-webkit-outer-spin-button { appearance: none; margin: 0; }
+        }
+    }
+
+    &__find, &__start {
+        display: block;
+        width: 100%;
+        min-height: 3.5rem;
+        margin-block-start: 0.75rem;
+        padding: 0.65rem 0.8rem;
+        border-radius: 0.85rem;
+        text-align: start;
+        font-size: 1.4rem;
+        font-weight: 800;
+    }
+
+    &__find {
+        border: 1px solid #18879e;
+        background: linear-gradient(90deg, #103a4d, #143043);
+        color: #dcfaff;
+    }
+
+    &__start {
+        border: 1px solid #e2b44e;
+        background: linear-gradient(90deg, #ffd57e, #e4a635);
+        color: #20192d;
+    }
+
+    &__start--stop {
+        border-color: #ff647d;
+        background: linear-gradient(90deg, #eb4165, #c61d49);
+        color: #fff;
+    }
+
+    &__risk { margin: 0.6rem 0 0; font-size: 0.95rem; color: #bab0c8; line-height: 1.3; }
+    &__engine { width: min(24rem, 100%); padding: 1rem; }
+
+    &__engine > header {
+        b { display: flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
+        i { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: #8e849e; }
+        .mw-ai-trader__dot--live { background: #26ddb1; box-shadow: 0 0 0.7rem #26ddb1; }
+        button {
+            margin-inline-start: auto;
+            padding: 0 0.2rem;
+            border: 0;
+            background: transparent;
+            color: #c9bbdb;
+            font-size: 1.7rem;
+        }
+    }
+
+    &__beam {
+        height: 2px;
+        border-radius: 2px;
+        background: linear-gradient(90deg, #29223d 25%, #05d7ee 46%, #eed18b 53%, #29223d 75%);
+        background-size: 200% 100%;
+        animation: mw-ai-trader-beam 2s linear infinite;
+    }
+
+    &__caption {
+        margin: 0.8rem 0 0.35rem;
+        color: #b4a9c8;
+        font-size: 0.95rem;
+        letter-spacing: 0.055em;
+        text-transform: uppercase;
+    }
+
+    &__digits { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 0.2rem; }
+    &__digits span {
+        padding: 0.45rem 0;
+        border-radius: 0.4rem;
+        background: #2c263c;
+        color: #eae3f5;
+        text-align: center;
+        font-weight: 700;
+    }
+
+    &__digits .mw-ai-trader__digit--last { background: #7540db; color: #fff; box-shadow: 0 0 0.7rem #7540db; }
+
+    &__histogram {
+        display: grid;
+        grid-template-columns: repeat(10, minmax(0, 1fr));
+        gap: 0.25rem;
+        height: 5.1rem;
+        padding-bottom: 1rem;
+
+        > div { position: relative; display: flex; align-items: flex-end; height: 100%; min-width: 0; }
+        i { width: 100%; background: linear-gradient(#9b62f5, #00cbe8); border-radius: 0.35rem 0.35rem 0 0; transition: height 0.2s ease; }
+        .mw-ai-trader__bar--last { background: linear-gradient(#ffe08b, #f0a82e); }
+        span { position: absolute; inset-block-start: 100%; width: 100%; color: #b4a8c7; text-align: center; font-size: 0.85rem; }
+    }
+
+    &__signal { margin-block-start: 0.8rem; padding: 0.75rem; border-inline-start: 3px solid #f3bf60; border-radius: 0.7rem; background: #30283a; }
+    &__signal b { color: #ffd180; font-size: 1.3rem; }
+    &__signal p, &__status { margin: 0.35rem 0 0; color: #c6bbd4; line-height: 1.4; font-size: 1.1rem; overflow-wrap: anywhere; }
+    &__status { margin-block: 0.75rem; font-style: italic; }
+    &__stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.3rem; }
+    &__stats > div { padding: 0.45rem 0.1rem; background: #2a243c; border-radius: 0.5rem; text-align: center; color: #b4a8c7; font-size: 0.85rem; text-transform: uppercase; }
+    &__stats b { display: block; color: #fff; font-size: 1.25rem; }
+    &__win, &__stats .mw-ai-trader__win { color: #14d6af; }
+    &__loss, &__stats .mw-ai-trader__loss { color: #ff6487; }
+    &__pl { margin-block-start: 0.65rem; padding: 0.65rem 0.25rem; border-radius: 0.6rem; background: #2a243c; color: #efe8fc; font-size: 1.25rem; font-weight: 700; text-align: center; }
+    &__progress { margin: 0.2rem 0 0.4rem; color: #b4a8c7; font-size: 0.95rem; }
+    &__markets { max-height: 14rem; overflow-y: auto; scrollbar-width: thin; }
+    &__markets > div {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 1.1rem minmax(2rem, 0.65fr) 3.4rem;
+        align-items: center;
+        gap: 0.35rem;
+        min-height: 2.5rem;
+        padding: 0.2rem 0.3rem;
+        color: #d5cbe2;
+        border-radius: 0.35rem;
+        font-size: 1rem;
+
+        b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        i { height: 0.4rem; border-radius: 10px; background: #403449; overflow: hidden; }
+        em { display: block; height: 100%; background: linear-gradient(90deg, #00d4e6, #ffe2a0); transition: width 0.25s ease; }
+        > span:last-child { text-align: end; }
+        small { display: block; color: #b4a8c7; font-size: 0.7rem; }
+    }
+    &__markets .mw-ai-trader__market--active { color: #ffd582; background: #3a2b40; }
+    &__results { margin-block-start: 0.65rem; }
+    &__results > div { display: flex; justify-content: space-between; gap: 0.4rem; font-size: 0.95rem; padding: 0.35rem 0; }
+}
+
+@keyframes mw-ai-trader-beam {
+    from { background-position: 100% 0; }
+    to { background-position: -100% 0; }
+}
+
+@media (width <= 768px) {
+    .mw-ai-trader {
+        inset-block-start: 1.85rem;
+        inset-inline-end: 0.2rem;
+
+        &__toggle { min-width: 6.2rem; padding-inline: 0.65rem; font-size: 1.25rem; }
+        &__dock { width: min(31rem, calc(100vw - 2rem)); max-height: min(57svh, 47rem); }
+        &__controls { padding: 0.9rem; }
+        &__engine { width: min(22rem, 100%); }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mw-ai-trader__beam { animation: none; }
+    .mw-ai-trader__histogram i, .mw-ai-trader__markets em { transition: none; }
+}

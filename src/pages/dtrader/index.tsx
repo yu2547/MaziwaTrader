@@ -12,6 +12,7 @@ import { getLastDigit, toDecimalPlaces } from '@/utils/market-data/last-digit';
 import { TActiveSymbol, TContractForSymbol } from '@/utils/market-data/public-market-feed';
 import { useTranslations } from '@deriv-com/translations';
 import useManualTrade from '../bulk-trader/use-manual-trade';
+import AiTrader from './ai-trader';
 import DigitCircles from './digit-circles';
 import DTraderLoader from './dtrader-loader';
 import { ArrowUpIcon, ChevronRightIcon, InfoIcon, MinusIcon, PlusIcon } from './icons';
@@ -56,6 +57,7 @@ const DTrader = observer(() => {
     const { client, oauth_session } = useStore() ?? {};
     const { localize } = useTranslations();
     const trade = useManualTrade();
+    const [ai_active, setAiActive] = useState(false);
 
     const [symbols, setSymbols] = useState<TActiveSymbol[]>([]);
     const [symbol, setSymbol] = useState(DEFAULT_SYMBOL);
@@ -104,6 +106,13 @@ const DTrader = observer(() => {
     const is_logged_in = Boolean(oauth_session?.is_authenticated || client?.is_logged_in);
     const has_session = is_logged_in || Boolean(getStoredAccessToken() || V2GetActiveToken());
     const currency = oauth_session?.currency || (is_logged_in && (client?.currency as string)) || 'USD';
+    const getAccountId = () => oauth_session?.is_authenticated ? oauth_session.account_id : client?.is_logged_in ? client.loginid : '';
+    const account_id = getAccountId();
+    const account_kind = oauth_session?.is_authenticated
+        ? oauth_session.account_type
+        : client?.is_logged_in && client.loginid
+          ? client.is_virtual ? 'demo' : 'real'
+          : '';
 
     /**
      * Both sides, priced at once and re-priced on their own, because both are
@@ -486,6 +495,7 @@ const DTrader = observer(() => {
 
     /** Buys exactly what was quoted on that side - the priced request, sent to be bought. */
     const buy = async (side_index: number) => {
+        if (ai_active || trade.is_placing) return;
         setBought(null);
         if (!has_session) {
             redirectToLogin(false);
@@ -572,14 +582,19 @@ const DTrader = observer(() => {
                         symbol={symbol}
                         symbols={symbols}
                     />
-                    <button
-                        type='button'
-                        className='mw-dt__market-ai'
-                        aria-label={localize('Open AI Market Scanner')}
-                        onClick={() => window.dispatchEvent(new Event('mw:open-entry-scanner'))}
-                    >
-                        <span aria-hidden='true'>✦</span> AI
-                    </button>
+                    <AiTrader
+                        account_id={account_id}
+                        account_kind={account_kind}
+                        currency={currency}
+                        feed={feed}
+                        getAccountId={getAccountId}
+                        is_connected={isConnected}
+                        manual_busy={is_running}
+                        onActiveChange={setAiActive}
+                        selected_symbol={symbol}
+                        symbols={symbols}
+                        trade={trade}
+                    />
 
                     {/* What the recording says over the chart when a trade
                         opens and when one closes: what it was and what it was
@@ -1230,7 +1245,7 @@ const DTrader = observer(() => {
                                         <button
                                             type='button'
                                             className={`mw-dt__action-btn mw-dt__action-btn--${index === 0 ? 'up' : 'down'}`}
-                                            disabled={trade.is_placing || Boolean(digit_error)}
+                                            disabled={ai_active || trade.is_placing || Boolean(digit_error)}
                                             onClick={() => buy(index)}
                                         >
                                             <TradeTypeIcon type={side.contract_type} size='sm' />
