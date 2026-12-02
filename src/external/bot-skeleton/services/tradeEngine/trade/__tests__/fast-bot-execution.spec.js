@@ -1,0 +1,46 @@
+import { getFastBotPurchaseType, takeFastReadyWatch } from '../../utils/fast-bot-execution';
+
+const identifiers = [
+    ['dp_root', 'dp_before', 'dp_buy'],
+    ['1#[S[W}OC|2oF#?r]!Q:', '%qFO+D9Q]cuaBo{alwAM', 'ntmp=s5BHO$*yKqzk8y`'],
+    ['/x_@CLlCS^G^#AyDs=HT', 'WKBhcIx=}gmy*a5P*vga', ',{0hGLktcVm;D_NDd`$U'],
+];
+const options = { symbol: '1HZ100V', contractTypes: ['DIGITOVER', 'DIGITUNDER'] };
+const trade = { duration: 1, duration_unit: 't', basis: 'stake' };
+const workspace = ([root_id, entry_id, buy_id], extra = [], fields = {}) => {
+    const buy = { type: 'purchase', id: buy_id, getFieldValue: () => 'DIGITOVER', getNextBlock: () => null, ...fields };
+    const root = { type: 'trade_definition', id: root_id };
+    const entry = { type: 'before_purchase', id: entry_id, getInputTargetBlock: () => buy };
+    return { getAllBlocks: () => [root, entry, buy, ...extra] };
+};
+describe('catalogue execution-only fast path', () => {
+    it.each(identifiers)('recognises %s without modifying trade parameters', (...ids) => {
+        expect(getFastBotPurchaseType(workspace(ids), options, trade)).toBe('DIGITOVER');
+        expect(trade).toEqual({ duration: 1, duration_unit: 't', basis: 'stake' });
+    });
+    it('does not accelerate another bot or a changed purchase condition', () => {
+        expect(getFastBotPurchaseType(workspace(['other', 'before', 'buy']), options, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(identifiers[0], [{ type: 'tick_analysis' }]), options, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(identifiers[0], [], { getFieldValue: () => 'DIGITUNDER' }), options, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(identifiers[0]), options, { ...trade, duration: 5 })).toBeNull();
+    });
+    const engine = overrides => ({
+        fast_first_before_watch: true,
+        fast_bot_purchase_type: 'DIGITOVER',
+        $scope: {},
+        store: { getState: () => ({ scope: 'before', proposalsReady: true }) },
+        ...overrides,
+    });
+    it('consumes a ready first watch once, not on every evaluation', () => {
+        const instance = engine();
+        expect(takeFastReadyWatch(instance, 'before', true)).toBe(true);
+        expect(takeFastReadyWatch(instance, 'before', true)).toBe(false);
+    });
+    it('preserves pacing, quote readiness and settlement gates', () => {
+        expect(takeFastReadyWatch(engine(), 'before', false)).toBe(false);
+        expect(takeFastReadyWatch(engine({ contractId: 123 }), 'before', true)).toBe(false);
+        expect(takeFastReadyWatch(engine({ $scope: { stopped: true } }), 'before', true)).toBe(false);
+        expect(takeFastReadyWatch(engine({ store: { getState: () => ({ scope: 'before', proposalsReady: false }) } }), 'before', true)).toBe(false);
+        expect(takeFastReadyWatch(engine({ store: { getState: () => ({ scope: 'during', proposalsReady: true }) } }), 'before', true)).toBe(false);
+    });
+});

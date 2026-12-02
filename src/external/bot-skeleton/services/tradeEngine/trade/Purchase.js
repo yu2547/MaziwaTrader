@@ -34,7 +34,7 @@ export default Engine =>
             // and goes straight through the moment it is released. Nothing is
             // cancelled, nothing is queued, and a run that is never released
             // simply never buys again until it is stopped.
-            if (!canPurchase()) {
+            if (!canPurchase() || (this.fast_bot_purchase_type && (this.$scope?.stopped || api_base.is_stopping || !api_base.is_authorized))) {
                 return Promise.resolve();
             }
 

@@ -15,9 +15,14 @@ const PROPOSAL_READY_TIMEOUT_MS = 15000;
 export default Engine =>
     class Proposal extends Engine {
         makeProposals(trade_option) {
-            if (!this.isNewTradeOption(trade_option)) {
-                return;
+            const requested_types = this.fast_bot_purchase_type ? [this.fast_bot_purchase_type] : trade_option.contractTypes;
+            const types_key = requested_types.join('|');
+            if (!this.isNewTradeOption(trade_option) && (!this.fast_bot_purchase_type || this.fast_proposal_types_key === types_key)) {
+                // If an edited bot falls back to standard execution, restore
+                // its full set of proposals rather than retaining a subset.
+                if (!this.fast_proposal_types_key || this.fast_proposal_types_key === types_key) return;
             }
+            this.fast_proposal_types_key = types_key;
 
             // Generate a purchase reference when trade options are different from previous trade options.
             // This will ensure the bot doesn't mistakenly purchase the wrong proposal.
@@ -28,6 +33,15 @@ export default Engine =>
                 this.getPurchaseReference(),
                 api_base.is_otp_transport
             );
+            // Dollar Printer advertises both sides but its sole purchase
+            // block always buys OVER. For these verified unconditional bots,
+            // do not wait on an unused opposite-side quote. No trade option
+            // or actual buy parameter is changed.
+            if (this.fast_bot_purchase_type) {
+                this.proposal_templates = this.proposal_templates.filter(
+                    template => template.contract_type === this.fast_bot_purchase_type
+                );
+            }
             this.renewProposalsOnPurchase();
         }
 
