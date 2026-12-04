@@ -524,7 +524,7 @@ const MarketSceneCanvas = ({
         // frames the logo rather than competing with it.
         const drawFloor = (w: number, h: number, dt: number, brightness: number, rotation: number) => {
             const cx = w * 0.5;
-            const cy = h * 0.83;
+            const cy = h * (is_hero ? 0.71 : 0.83);
             const flatten = 0.26; // tighter compression - a steeper, more convincing floor angle
             const maxR = w * 0.52;
             const ringCount = 5;
@@ -573,6 +573,7 @@ const MarketSceneCanvas = ({
             // the transitions feel like the floor's own light shifting
             // rather than a flat opacity fade.
             const ringLineWidth = 1.2 + 0.5 * Math.max(0, brightness - 0.85);
+            const ringOpacity = is_hero ? 0.25 : 0.15;
             if (is_travelling_floor) floor_travel = (floor_travel + dt / FLOOR_TRAVEL_MS) % 1;
             for (let i = 0; i < ringCount; i++) {
                 // Where this ring currently sits between the vanishing point
@@ -588,13 +589,13 @@ const MarketSceneCanvas = ({
                 ctx.shadowBlur = 7;
 
                 ctx.shadowColor = 'rgba(255, 176, 68, 0.5)';
-                ctx.strokeStyle = `rgba(255, 176, 68, ${0.15 * ringStrength})`;
+                ctx.strokeStyle = `rgba(255, 176, 68, ${ringOpacity * ringStrength})`;
                 ctx.beginPath();
                 ctx.ellipse(cx, cy, r, r * flatten, 0, Math.PI * 0.5, Math.PI * 1.5);
                 ctx.stroke();
 
                 ctx.shadowColor = 'rgba(76, 168, 255, 0.5)';
-                ctx.strokeStyle = `rgba(76, 168, 255, ${0.15 * ringStrength})`;
+                ctx.strokeStyle = `rgba(76, 168, 255, ${ringOpacity * ringStrength})`;
                 ctx.beginPath();
                 ctx.ellipse(cx, cy, r, r * flatten, 0, -Math.PI * 0.5, Math.PI * 0.5);
                 ctx.stroke();
@@ -645,6 +646,36 @@ const MarketSceneCanvas = ({
             });
         };
 
+        // A small logo-level echo of the existing floor orbit. Reuses the
+        // same pulse angles and timing; no new animation loop or faster motion.
+        const drawLogoOrbit = (w: number, h: number, brightness: number) => {
+            const cx = w * 0.5;
+            const cy = h * 0.38;
+            const radius = Math.min(w * 0.42, 310);
+            const flatten = 0.22;
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            for (const scale of [1, 0.91]) {
+                ctx.strokeStyle = `rgba(76, 168, 255, ${0.18 * brightness * scale})`;
+                ctx.lineWidth = 0.9;
+                ctx.beginPath();
+                ctx.ellipse(cx, cy, radius * scale, radius * scale * flatten, 0, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            floorPulses.forEach((pulse, i) => {
+                const r = radius * (i === 1 ? 0.91 : 1);
+                const x = cx + r * Math.cos(pulse.angle);
+                const y = cy + r * flatten * Math.sin(pulse.angle);
+                ctx.fillStyle = `rgba(120, 211, 255, ${0.72 * brightness})`;
+                ctx.shadowColor = 'rgba(76, 168, 255, 0.55)';
+                ctx.shadowBlur = 5;
+                ctx.beginPath();
+                ctx.arc(x, y, 2.1, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.restore();
+        };
+
         const drawParticles = (
             dt: number,
             w: number,
@@ -666,12 +697,13 @@ const MarketSceneCanvas = ({
 
                 const size = (1 + p.z * 2.4) * (1 + lightBoost * 0.6);
                 const alpha = (0.15 + p.z * 0.55) * brightness + lightBoost * 0.25;
-                ctx.globalAlpha = Math.min(1, alpha);
+                const visibleAlpha = is_hero ? alpha * 1.26 : alpha;
+                ctx.globalAlpha = Math.min(1, visibleAlpha);
                 ctx.fillStyle = p.gold ? 'rgba(255, 176, 68, 1)' : 'rgba(76, 168, 255, 1)';
                 ctx.shadowColor = p.gold ? 'rgba(255, 176, 68, 0.8)' : 'rgba(76, 168, 255, 0.8)';
                 // Less bloom for the hero variant - crisper points of light
                 // read as instrument-grade data, less as game sparkle.
-                ctx.shadowBlur = (is_hero ? 4 : 6) * p.z;
+                ctx.shadowBlur = (is_hero ? 5 : 6) * p.z;
                 ctx.beginPath();
                 ctx.arc(px, py, size, 0, Math.PI * 2);
                 ctx.fill();
@@ -726,7 +758,10 @@ const MarketSceneCanvas = ({
             drawStreaks(streaksLeft, strips[0].cfg, dt, w, h, brightness);
             drawStreaks(streaksRight, strips[1].cfg, dt, w, h, brightness);
             drawParticles(dt, w, h, brightness, light_ref);
-            if (is_hero) drawDepthFog(w, h, brightness);
+            if (is_hero) {
+                drawDepthFog(w, h, brightness);
+                drawLogoOrbit(w, h, brightness);
+            }
 
             raf = requestAnimationFrame(tick);
         };

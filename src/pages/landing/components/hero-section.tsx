@@ -40,7 +40,6 @@ const HeroSection = ({ is_revealed }: THeroSectionProps) => {
                     <div className='mw-hero__logo-wrap'>
                         <div className='mw-hero__logo-glow' aria-hidden='true' />
                         <img src='/maziwatrader-logo-v3.png' alt='MaziwaTrader' className='mw-hero__logo' />
-                        <div className='mw-hero__logo-sweep' aria-hidden='true' />
                     </div>
                 </div>
 

@@ -47,6 +47,12 @@
         flex-direction: column;
         gap: var(--mw-section-gap);
         padding-bottom: var(--mw-section-gap);
+
+        // Keep the existing sections below the fold, but bring the feature row
+        // into the first desktop view without compressing the rest of the page.
+        .mw-hero + .mw-features {
+            margin-top: calc(clamp(2.2rem, 3vw, 4.2rem) - var(--mw-section-gap));
+        }
     }
 
     // The one container every section's content sits in.
