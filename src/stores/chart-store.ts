@@ -92,7 +92,7 @@ export default class ChartStore {
      * blank with no way back.
      */
     updateSymbol = () => {
-        const workspace = window.Blockly.derivWorkspace;
+        const workspace = window.Blockly?.derivWorkspace;
         const market_block = workspace?.getAllBlocks().find((block: window.Blockly.Block) => {
             return block.type === 'trade_definition_market';
         });
@@ -107,7 +107,7 @@ export default class ChartStore {
             tradable.find(item => item.submarket === 'random_index');
 
         const symbol = from_workspace || preferred?.symbol || tradable[0]?.symbol;
-        if (symbol) this.symbol = symbol;
+        this.symbol = symbol || this.symbol || ChartStore.DEFAULT_SYMBOL;
     };
 
     onSymbolChange = (symbol: string) => {
@@ -155,7 +155,11 @@ export default class ChartStore {
             }
         } catch {
             LocalStore.remove('bot.chart_props');
+            this.granularity = 0;
+            this.chart_type = 'line';
         }
+        this.granularity ??= 0;
+        this.chart_type ??= 'line';
     };
 
     getMarketsOrder = (active_symbols: { market: string; display_name: string }[]) => {
