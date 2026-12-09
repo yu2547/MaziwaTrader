@@ -2,6 +2,7 @@ import { getFastBotPurchaseType, takeFastReadyWatch } from '../../utils/fast-bot
 
 const identifiers = [
     ['dp_root', 'dp_before', 'dp_buy'],
+    ['dpai26_root', 'dpai26_before', 'dpai26_buy'],
     ['1#[S[W}OC|2oF#?r]!Q:', '%qFO+D9Q]cuaBo{alwAM', 'ntmp=s5BHO$*yKqzk8y`'],
     ['/x_@CLlCS^G^#AyDs=HT', 'WKBhcIx=}gmy*a5P*vga', ',{0hGLktcVm;D_NDd`$U'],
 ];
@@ -17,6 +18,14 @@ describe('catalogue execution-only fast path', () => {
     it.each(identifiers)('recognises %s without modifying trade parameters', (...ids) => {
         expect(getFastBotPurchaseType(workspace(ids), options, trade)).toBe('DIGITOVER');
         expect(trade).toEqual({ duration: 1, duration_unit: 't', basis: 'stake' });
+    });
+    it('recognises Maziwa Printer AI 2026 on its original one-sided Volatility 75 (1s) contract', () => {
+        const ids = ['dpai26_root', 'dpai26_before', 'dpai26_buy'];
+        const originalOptions = { symbol: '1HZ75V', contractTypes: ['DIGITOVER'] };
+        expect(getFastBotPurchaseType(workspace(ids), originalOptions, trade)).toBe('DIGITOVER');
+        expect(getFastBotPurchaseType(workspace(ids, [{ type: 'tick_analysis' }]), originalOptions, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(ids, [], { getFieldValue: () => 'DIGITUNDER' }), originalOptions, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(ids), originalOptions, { ...trade, duration: 2 })).toBeNull();
     });
     it('does not accelerate another bot or a changed purchase condition', () => {
         expect(getFastBotPurchaseType(workspace(['other', 'before', 'buy']), options, trade)).toBeNull();
