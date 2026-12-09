@@ -13,9 +13,9 @@ import useManualTrade from '../bulk-trader/use-manual-trade';
 import './manual-trader.scss';
 
 const DEFAULT_SYMBOL = 'R_100';
-const MAX_TICK_HISTORY = 1000;
+const MAX_TICK_HISTORY = 5000;
 const DEFAULT_SAMPLE = 1000;
-// One extra starting price is needed to compare 1000 successive moves.
+// One extra starting price is needed to compare 5000 successive moves.
 const HISTORY_PRICE_COUNT = MAX_TICK_HISTORY + 1;
 const QUOTE_REFRESH_MS = 5000;
 const MIN_SAMPLE = 10;
@@ -187,6 +187,12 @@ const ManualTrader = observer(() => {
         });
 
         feed.getTickHistory(symbol, HISTORY_PRICE_COUNT)
+            .catch(error => {
+                if (cancelled) throw error;
+                // If the server rejects 5001 prices, seed 5000 instead. The
+                // next live tick supplies the extra Rise/Fall comparison.
+                return feed.getTickHistory(symbol, MAX_TICK_HISTORY);
+            })
             .then(({ pip_size, prices: history, times }) => {
                 if (cancelled) return;
                 const last_epoch = times[times.length - 1];
