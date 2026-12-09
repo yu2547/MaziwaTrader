@@ -1,5 +1,5 @@
 /**
- * Execution-only optimisation for the three catalogue strategies whose
+ * Execution-only optimisation for the catalogue strategies whose
  * purchase stack is exactly one unconditional DIGITOVER block. The XML and
  * contract parameters are deliberately untouched. A different bot, or one
  * edited to use tick analysis, a price condition or another entry stack,
@@ -7,6 +7,7 @@
  */
 const catalogue_entries = new Map([
     ['dp_root', ['dp_before', 'dp_buy']],
+    ['dpai26_root', ['dpai26_before', 'dpai26_buy']],
     ['1#[S[W}OC|2oF#?r]!Q:', ['%qFO+D9Q]cuaBo{alwAM', 'ntmp=s5BHO$*yKqzk8y`']],
     ['/x_@CLlCS^G^#AyDs=HT', ['WKBhcIx=}gmy*a5P*vga', ',{0hGLktcVm;D_NDd`$U']],
 ]);
