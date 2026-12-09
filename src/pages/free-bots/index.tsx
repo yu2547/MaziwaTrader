@@ -288,6 +288,23 @@ export const BOTS: Bot[] = [
  */
 export const isScalper = (bot: Bot) => bot.id.endsWith('-scalper');
 
+// Free Bots follows the requested reference order. Keep unlisted catalogue
+// entries after the featured sequence, without changing other scoped tabs.
+const FREE_BOTS_ORDER = [
+    '6',
+    'ai-signal-scanner',
+    'dollar-printer-11',
+    'maziwa-printer-ai-2026',
+    '4',
+    '1',
+    '7',
+    'signalsniper-autobot',
+];
+const freeBotRank = (id: string) => {
+    const rank = FREE_BOTS_ORDER.indexOf(id);
+    return rank === -1 ? FREE_BOTS_ORDER.length : rank;
+};
+
 export type TFreeBotsProps = {
     /**
      * Restricts the catalogue to these categories. Used by the Trading Bots
@@ -322,6 +339,9 @@ const FreeBots = observer(({ allowed_categories, bot_filter, subtitle, title }: 
     // The scalpers are never listed here: they have a page of their own, and
     // were appearing on both.
     const listed = bot_filter ? BOTS.filter(bot_filter) : BOTS.filter(bot => !isScalper(bot));
+    if (!bot_filter && !allowed_categories?.length) {
+        listed.sort((a, b) => freeBotRank(a.id) - freeBotRank(b.id));
+    }
     const bots_in_scope = allowed_categories?.length
         ? listed.filter(bot => allowed_categories.includes(bot.category))
         : listed;
