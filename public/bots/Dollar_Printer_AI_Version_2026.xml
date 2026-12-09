@@ -1,0 +1,1057 @@
+<xml xmlns="http://www.w3.org/1999/xhtml" is_dbot="true" collection="false">
+  <variables>
+    <variable type="" id="dpai26_v00" islocal="false" iscloud="false">Target Profit</variable>
+    <variable type="" id="dpai26_v01" islocal="false" iscloud="false">Stop Loss</variable>
+    <variable type="" id="dpai26_v02" islocal="false" iscloud="false">First Stake</variable>
+    <variable type="" id="dpai26_v03" islocal="false" iscloud="false">Martingale Factor</variable>
+    <variable type="" id="dpai26_v04" islocal="false" iscloud="false">Martingale Level</variable>
+    <variable type="" id="dpai26_v05" islocal="false" iscloud="false">Do Martingale After</variable>
+    <variable type="" id="dpai26_v06" islocal="false" iscloud="false">[Win Result]</variable>
+    <variable type="" id="dpai26_v07" islocal="false" iscloud="false">Detail Profit</variable>
+    <variable type="" id="dpai26_v08" islocal="false" iscloud="false">FirstStake</variable>
+    <variable type="" id="dpai26_v09" islocal="false" iscloud="false">Stake</variable>
+    <variable type="" id="dpai26_v10" islocal="false" iscloud="false">TargetProfit</variable>
+    <variable type="" id="dpai26_v11" islocal="false" iscloud="false">Stoploss</variable>
+    <variable type="" id="dpai26_v12" islocal="false" iscloud="false">MartiLossLevel</variable>
+    <variable type="" id="dpai26_v13" islocal="false" iscloud="false">MartiFactor</variable>
+    <variable type="" id="dpai26_v14" islocal="false" iscloud="false">MartiStart</variable>
+    <variable type="" id="dpai26_v15" islocal="false" iscloud="false">Profit</variable>
+    <variable type="" id="dpai26_v16" islocal="false" iscloud="false">Win Count</variable>
+    <variable type="" id="dpai26_v17" islocal="false" iscloud="false">Loss Count</variable>
+    <variable type="" id="dpai26_v18" islocal="false" iscloud="false">Loss Level</variable>
+    <variable type="" id="dpai26_v19" islocal="false" iscloud="false">Continue</variable>
+    <variable type="" id="dpai26_v20" islocal="false" iscloud="false">text</variable>
+    <variable type="" id="dpai26_v21" islocal="false" iscloud="false">text1</variable>
+    <variable type="" id="dpai26_v22" islocal="false" iscloud="false">text2</variable>
+    <variable type="" id="dpai26_v23" islocal="false" iscloud="false">text3</variable>
+  </variables>
+  <block type="trade_definition" id="dpai26_root" x="40" y="40">
+    <statement name="TRADE_OPTIONS">
+      <block type="trade_definition_market" id="dpai26_market" deletable="false" movable="false">
+        <field name="MARKET_LIST">synthetic_index</field>
+        <field name="SUBMARKET_LIST">random_index</field>
+        <field name="SYMBOL_LIST">1HZ75V</field>
+        <next>
+          <block type="trade_definition_tradetype" id="dpai26_b138" deletable="false" movable="false">
+            <field name="TRADETYPECAT_LIST">digits</field>
+            <field name="TRADETYPE_LIST">overunder</field>
+            <next>
+              <block type="trade_definition_contracttype" id="dpai26_b139" deletable="false" movable="false">
+                <field name="TYPE_LIST">DIGITOVER</field>
+                <next>
+                  <block type="trade_definition_candleinterval" id="dpai26_b140" deletable="false" movable="false">
+                    <field name="CANDLEINTERVAL_LIST">60</field>
+                    <next>
+                      <block type="trade_definition_restartbuysell" id="dpai26_b141" deletable="false" movable="false">
+                        <field name="TIME_MACHINE_ENABLED">FALSE</field>
+                        <next>
+                          <block type="trade_definition_restartonerror" id="dpai26_b142" deletable="false" movable="false">
+                            <field name="RESTARTONERROR">TRUE</field>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+    <statement name="INITIALIZATION">
+      <block type="procedures_callnoreturn" id="dpai26_active_settings">
+        <mutation name="Daily Profit's System">
+          <arg name="Target Profit" />
+          <arg name="Stop Loss" />
+          <arg name="First Stake" />
+          <arg name="Martingale Factor" />
+          <arg name="Martingale Level" />
+          <arg name="Do Martingale After" />
+        </mutation>
+        <data>dpai26_system</data>
+        <value name="ARG0">
+          <shadow type="math_number" id="dpai26_b148">
+            <field name="NUM">1</field>
+          </shadow>
+        </value>
+        <value name="ARG1">
+          <shadow type="math_number" id="dpai26_b149">
+            <field name="NUM">100</field>
+          </shadow>
+        </value>
+        <value name="ARG2">
+          <shadow type="math_number" id="dpai26_b150">
+            <field name="NUM">2</field>
+          </shadow>
+        </value>
+        <value name="ARG3">
+          <shadow type="math_number" id="dpai26_b151">
+            <field name="NUM">1</field>
+          </shadow>
+        </value>
+        <value name="ARG4">
+          <shadow type="math_number" id="dpai26_b152">
+            <field name="NUM">1</field>
+          </shadow>
+        </value>
+        <value name="ARG5">
+          <shadow type="math_number" id="dpai26_b153">
+            <field name="NUM">1</field>
+          </shadow>
+        </value>
+      </block>
+    </statement>
+    <statement name="SUBMARKET">
+      <block type="trade_definition_tradeoptions" id="dpai26_b147">
+        <mutation has_first_barrier="false" has_second_barrier="false" has_prediction="true" />
+        <field name="DURATIONTYPE_LIST">t</field>
+        <field name="CURRENCY_LIST">USD</field>
+        <value name="DURATION">
+          <shadow type="math_number" id="dpai26_b143">
+            <field name="NUM">1</field>
+          </shadow>
+        </value>
+        <value name="AMOUNT">
+          <shadow type="math_number" id="dpai26_b144">
+            <field name="NUM">2</field>
+          </shadow>
+          <block type="variables_get" id="dpai26_b145">
+            <field name="VAR" id="dpai26_v09" variabletype="">Stake</field>
+          </block>
+        </value>
+        <value name="PREDICTION">
+          <shadow type="math_number" id="dpai26_b146">
+            <field name="NUM">1</field>
+          </shadow>
+        </value>
+      </block>
+    </statement>
+  </block>
+  <block type="before_purchase" id="dpai26_before" x="40" y="590">
+    <statement name="BEFOREPURCHASE_STACK">
+      <block type="purchase" id="dpai26_buy">
+        <field name="PURCHASE_LIST">DIGITOVER</field>
+      </block>
+    </statement>
+  </block>
+  <block type="after_purchase" id="dpai26_after" x="920" y="40">
+    <statement name="AFTERPURCHASE_STACK">
+      <block type="controls_if" id="dpai26_b158">
+        <value name="IF0">
+          <block type="procedures_callreturn" id="dpai26_b156">
+            <mutation name="Daily Profit's Trade Again">
+              <arg name="[Win Result]" />
+              <arg name="Detail Profit" />
+            </mutation>
+            <data>dpai26_again</data>
+            <value name="ARG0">
+              <block type="contract_check_result" id="dpai26_b154">
+                <field name="CHECK_RESULT">win</field>
+              </block>
+            </value>
+            <value name="ARG1">
+              <block type="read_details" id="dpai26_b155">
+                <field name="DETAIL_INDEX">4</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <statement name="DO0">
+          <block type="trade_again" id="dpai26_b157" />
+        </statement>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_callnoreturn" id="dpai26_example1" disabled="true" x="40" y="740">
+    <mutation name="Daily Profit's System">
+      <arg name="Target Profit" />
+      <arg name="Stop Loss" />
+      <arg name="First Stake" />
+      <arg name="Martingale Factor" />
+      <arg name="Martingale Level" />
+      <arg name="Do Martingale After" />
+    </mutation>
+    <data>dpai26_system</data>
+    <value name="ARG0">
+      <shadow type="math_number" id="dpai26_b159">
+        <field name="NUM">10</field>
+      </shadow>
+    </value>
+    <value name="ARG1">
+      <shadow type="math_number" id="dpai26_b160">
+        <field name="NUM">100</field>
+      </shadow>
+    </value>
+    <value name="ARG2">
+      <shadow type="math_number" id="dpai26_b161">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG3">
+      <shadow type="math_number" id="dpai26_b162">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG4">
+      <shadow type="math_number" id="dpai26_b163">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG5">
+      <shadow type="math_number" id="dpai26_b164">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+  </block>
+  <block type="procedures_callnoreturn" id="dpai26_example2" disabled="true" x="40" y="850">
+    <mutation name="Daily Profit's System">
+      <arg name="Target Profit" />
+      <arg name="Stop Loss" />
+      <arg name="First Stake" />
+      <arg name="Martingale Factor" />
+      <arg name="Martingale Level" />
+      <arg name="Do Martingale After" />
+    </mutation>
+    <data>dpai26_system</data>
+    <value name="ARG0">
+      <shadow type="math_number" id="dpai26_b165">
+        <field name="NUM">10</field>
+      </shadow>
+    </value>
+    <value name="ARG1">
+      <shadow type="math_number" id="dpai26_b166">
+        <field name="NUM">100</field>
+      </shadow>
+    </value>
+    <value name="ARG2">
+      <shadow type="math_number" id="dpai26_b167">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG3">
+      <shadow type="math_number" id="dpai26_b168">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG4">
+      <shadow type="math_number" id="dpai26_b169">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG5">
+      <shadow type="math_number" id="dpai26_b170">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+  </block>
+  <block type="procedures_callnoreturn" id="dpai26_example3" disabled="true" x="40" y="960">
+    <mutation name="Daily Profit's System">
+      <arg name="Target Profit" />
+      <arg name="Stop Loss" />
+      <arg name="First Stake" />
+      <arg name="Martingale Factor" />
+      <arg name="Martingale Level" />
+      <arg name="Do Martingale After" />
+    </mutation>
+    <data>dpai26_system</data>
+    <value name="ARG0">
+      <shadow type="math_number" id="dpai26_b171">
+        <field name="NUM">10</field>
+      </shadow>
+    </value>
+    <value name="ARG1">
+      <shadow type="math_number" id="dpai26_b172">
+        <field name="NUM">100</field>
+      </shadow>
+    </value>
+    <value name="ARG2">
+      <shadow type="math_number" id="dpai26_b173">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG3">
+      <shadow type="math_number" id="dpai26_b174">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG4">
+      <shadow type="math_number" id="dpai26_b175">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG5">
+      <shadow type="math_number" id="dpai26_b176">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+  </block>
+  <block type="procedures_callnoreturn" id="dpai26_example4" disabled="true" x="40" y="1070">
+    <mutation name="Daily Profit's System">
+      <arg name="Target Profit" />
+      <arg name="Stop Loss" />
+      <arg name="First Stake" />
+      <arg name="Martingale Factor" />
+      <arg name="Martingale Level" />
+      <arg name="Do Martingale After" />
+    </mutation>
+    <data>dpai26_system</data>
+    <value name="ARG0">
+      <shadow type="math_number" id="dpai26_b177">
+        <field name="NUM">10</field>
+      </shadow>
+    </value>
+    <value name="ARG1">
+      <shadow type="math_number" id="dpai26_b178">
+        <field name="NUM">100</field>
+      </shadow>
+    </value>
+    <value name="ARG2">
+      <shadow type="math_number" id="dpai26_b179">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG3">
+      <shadow type="math_number" id="dpai26_b180">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG4">
+      <shadow type="math_number" id="dpai26_b181">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG5">
+      <shadow type="math_number" id="dpai26_b182">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+  </block>
+  <block type="procedures_defnoreturn" id="dpai26_system" collapsed="true" x="40" y="1190">
+    <mutation>
+      <arg name="Target Profit" varid="dpai26_v00" />
+      <arg name="Stop Loss" varid="dpai26_v01" />
+      <arg name="First Stake" varid="dpai26_v02" />
+      <arg name="Martingale Factor" varid="dpai26_v03" />
+      <arg name="Martingale Level" varid="dpai26_v04" />
+      <arg name="Do Martingale After" varid="dpai26_v05" />
+    </mutation>
+    <field name="NAME">Daily Profit's System</field>
+    <statement name="STACK">
+      <block type="notify" id="dpai26_b002">
+        <field name="NOTIFICATION_TYPE">info</field>
+        <field name="NOTIFICATION_SOUND">silent</field>
+        <value name="MESSAGE">
+          <shadow type="text" id="dpai26_b001">
+            <field name="TEXT">Bot Starts! Good Luck! - Daily Profit Corp</field>
+          </shadow>
+        </value>
+        <next>
+          <block type="variables_set" id="dpai26_b004">
+            <field name="VAR" id="dpai26_v08" variabletype="">FirstStake</field>
+            <value name="VALUE">
+              <block type="variables_get" id="dpai26_b003">
+                <field name="VAR" id="dpai26_v02" variabletype="">First Stake</field>
+              </block>
+            </value>
+            <next>
+              <block type="variables_set" id="dpai26_b006">
+                <field name="VAR" id="dpai26_v09" variabletype="">Stake</field>
+                <value name="VALUE">
+                  <block type="variables_get" id="dpai26_b005">
+                    <field name="VAR" id="dpai26_v02" variabletype="">First Stake</field>
+                  </block>
+                </value>
+                <next>
+                  <block type="variables_set" id="dpai26_b008">
+                    <field name="VAR" id="dpai26_v10" variabletype="">TargetProfit</field>
+                    <value name="VALUE">
+                      <block type="variables_get" id="dpai26_b007">
+                        <field name="VAR" id="dpai26_v00" variabletype="">Target Profit</field>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="variables_set" id="dpai26_b012">
+                        <field name="VAR" id="dpai26_v11" variabletype="">Stoploss</field>
+                        <value name="VALUE">
+                          <block type="math_single" id="dpai26_b011">
+                            <field name="OP">NEG</field>
+                            <value name="NUM">
+                              <block type="math_single" id="dpai26_b010">
+                                <field name="OP">ABS</field>
+                                <value name="NUM">
+                                  <block type="variables_get" id="dpai26_b009">
+                                    <field name="VAR" id="dpai26_v01" variabletype="">Stop Loss</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <next>
+                          <block type="variables_set" id="dpai26_b014">
+                            <field name="VAR" id="dpai26_v12" variabletype="">MartiLossLevel</field>
+                            <value name="VALUE">
+                              <block type="variables_get" id="dpai26_b013">
+                                <field name="VAR" id="dpai26_v04" variabletype="">Martingale Level</field>
+                              </block>
+                            </value>
+                            <next>
+                              <block type="variables_set" id="dpai26_b016">
+                                <field name="VAR" id="dpai26_v13" variabletype="">MartiFactor</field>
+                                <value name="VALUE">
+                                  <block type="variables_get" id="dpai26_b015">
+                                    <field name="VAR" id="dpai26_v03" variabletype="">Martingale Factor</field>
+                                  </block>
+                                </value>
+                                <next>
+                                  <block type="variables_set" id="dpai26_b018">
+                                    <field name="VAR" id="dpai26_v14" variabletype="">MartiStart</field>
+                                    <value name="VALUE">
+                                      <block type="variables_get" id="dpai26_b017">
+                                        <field name="VAR" id="dpai26_v05" variabletype="">Do Martingale After</field>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="variables_set" id="dpai26_b020">
+                                        <field name="VAR" id="dpai26_v15" variabletype="">Profit</field>
+                                        <value name="VALUE">
+                                          <shadow type="math_number" id="dpai26_b019">
+                                            <field name="NUM">0</field>
+                                          </shadow>
+                                        </value>
+                                        <next>
+                                          <block type="variables_set" id="dpai26_b022">
+                                            <field name="VAR" id="dpai26_v16" variabletype="">Win Count</field>
+                                            <value name="VALUE">
+                                              <shadow type="math_number" id="dpai26_b021">
+                                                <field name="NUM">0</field>
+                                              </shadow>
+                                            </value>
+                                            <next>
+                                              <block type="variables_set" id="dpai26_b024">
+                                                <field name="VAR" id="dpai26_v17" variabletype="">Loss Count</field>
+                                                <value name="VALUE">
+                                                  <shadow type="math_number" id="dpai26_b023">
+                                                    <field name="NUM">0</field>
+                                                  </shadow>
+                                                </value>
+                                                <next>
+                                                  <block type="variables_set" id="dpai26_b026">
+                                                    <field name="VAR" id="dpai26_v18" variabletype="">Loss Level</field>
+                                                    <value name="VALUE">
+                                                      <shadow type="math_number" id="dpai26_b025">
+                                                        <field name="NUM">0</field>
+                                                      </shadow>
+                                                    </value>
+                                                  </block>
+                                                </next>
+                                              </block>
+                                            </next>
+                                          </block>
+                                        </next>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </next>
+                              </block>
+                            </next>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_callnoreturn" id="dpai26_example5" disabled="true" x="40" y="1260">
+    <mutation name="Daily Profit's System">
+      <arg name="Target Profit" />
+      <arg name="Stop Loss" />
+      <arg name="First Stake" />
+      <arg name="Martingale Factor" />
+      <arg name="Martingale Level" />
+      <arg name="Do Martingale After" />
+    </mutation>
+    <data>dpai26_system</data>
+    <value name="ARG0">
+      <shadow type="math_number" id="dpai26_b183">
+        <field name="NUM">10</field>
+      </shadow>
+    </value>
+    <value name="ARG1">
+      <shadow type="math_number" id="dpai26_b184">
+        <field name="NUM">100</field>
+      </shadow>
+    </value>
+    <value name="ARG2">
+      <shadow type="math_number" id="dpai26_b185">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG3">
+      <shadow type="math_number" id="dpai26_b186">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG4">
+      <shadow type="math_number" id="dpai26_b187">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+    <value name="ARG5">
+      <shadow type="math_number" id="dpai26_b188">
+        <field name="NUM">1</field>
+      </shadow>
+    </value>
+  </block>
+  <block type="procedures_defreturn" id="dpai26_again" collapsed="true" x="40" y="1340">
+    <mutation>
+      <arg name="[Win Result]" varid="dpai26_v06" />
+      <arg name="Detail Profit" varid="dpai26_v07" />
+    </mutation>
+    <field name="NAME">Daily Profit's Trade Again</field>
+    <statement name="STACK">
+      <block type="math_change" id="dpai26_b104">
+        <field name="VAR" id="dpai26_v15" variabletype="">Profit</field>
+        <value name="DELTA">
+          <block type="variables_get" id="dpai26_b103">
+            <field name="VAR" id="dpai26_v07" variabletype="">Detail Profit</field>
+          </block>
+        </value>
+        <next>
+          <block type="variables_set" id="dpai26_b111">
+            <field name="VAR" id="dpai26_v15" variabletype="">Profit</field>
+            <value name="VALUE">
+              <block type="math_arithmetic" id="dpai26_b110">
+                <field name="OP">DIVIDE</field>
+                <value name="A">
+                  <block type="math_round" id="dpai26_b108">
+                    <field name="OP">ROUND</field>
+                    <value name="NUM">
+                      <block type="math_arithmetic" id="dpai26_b107">
+                        <field name="OP">MULTIPLY</field>
+                        <value name="A">
+                          <block type="variables_get" id="dpai26_b105">
+                            <field name="VAR" id="dpai26_v15" variabletype="">Profit</field>
+                          </block>
+                        </value>
+                        <value name="B">
+                          <shadow type="math_number" id="dpai26_b106">
+                            <field name="NUM">100</field>
+                          </shadow>
+                        </value>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <value name="B">
+                  <shadow type="math_number" id="dpai26_b109">
+                    <field name="NUM">100</field>
+                  </shadow>
+                </value>
+              </block>
+            </value>
+            <next>
+              <block type="controls_if" id="dpai26_b113">
+                <mutation else="1" />
+                <value name="IF0">
+                  <block type="variables_get" id="dpai26_b112">
+                    <field name="VAR" id="dpai26_v06" variabletype="">[Win Result]</field>
+                  </block>
+                </value>
+                <statement name="DO0">
+                  <block type="math_change" id="dpai26_b052">
+                    <field name="VAR" id="dpai26_v16" variabletype="">Win Count</field>
+                    <value name="DELTA">
+                      <shadow type="math_number" id="dpai26_b051">
+                        <field name="NUM">1</field>
+                      </shadow>
+                    </value>
+                    <next>
+                      <block type="variables_set" id="dpai26_b054">
+                        <field name="VAR" id="dpai26_v17" variabletype="">Loss Count</field>
+                        <value name="VALUE">
+                          <shadow type="math_number" id="dpai26_b053">
+                            <field name="NUM">0</field>
+                          </shadow>
+                        </value>
+                        <next>
+                          <block type="variables_set" id="dpai26_b056">
+                            <field name="VAR" id="dpai26_v09" variabletype="">Stake</field>
+                            <value name="VALUE">
+                              <block type="variables_get" id="dpai26_b055">
+                                <field name="VAR" id="dpai26_v08" variabletype="">FirstStake</field>
+                              </block>
+                            </value>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </statement>
+                <statement name="ELSE">
+                  <block type="math_change" id="dpai26_b058">
+                    <field name="VAR" id="dpai26_v17" variabletype="">Loss Count</field>
+                    <value name="DELTA">
+                      <shadow type="math_number" id="dpai26_b057">
+                        <field name="NUM">1</field>
+                      </shadow>
+                    </value>
+                    <next>
+                      <block type="variables_set" id="dpai26_b060">
+                        <field name="VAR" id="dpai26_v16" variabletype="">Win Count</field>
+                        <value name="VALUE">
+                          <shadow type="math_number" id="dpai26_b059">
+                            <field name="NUM">0</field>
+                          </shadow>
+                        </value>
+                        <next>
+                          <block type="controls_if" id="dpai26_b066">
+                            <value name="IF0">
+                              <block type="logic_compare" id="dpai26_b063">
+                                <field name="OP">GT</field>
+                                <value name="A">
+                                  <block type="variables_get" id="dpai26_b061">
+                                    <field name="VAR" id="dpai26_v17" variabletype="">Loss Count</field>
+                                  </block>
+                                </value>
+                                <value name="B">
+                                  <block type="variables_get" id="dpai26_b062">
+                                    <field name="VAR" id="dpai26_v18" variabletype="">Loss Level</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <statement name="DO0">
+                              <block type="variables_set" id="dpai26_b065">
+                                <field name="VAR" id="dpai26_v18" variabletype="">Loss Level</field>
+                                <value name="VALUE">
+                                  <block type="variables_get" id="dpai26_b064">
+                                    <field name="VAR" id="dpai26_v17" variabletype="">Loss Count</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </statement>
+                            <next>
+                              <block type="controls_if" id="dpai26_b050">
+                                <value name="IF0">
+                                  <block type="logic_compare" id="dpai26_b029">
+                                    <field name="OP">GT</field>
+                                    <value name="A">
+                                      <block type="variables_get" id="dpai26_b027">
+                                        <field name="VAR" id="dpai26_v12" variabletype="">MartiLossLevel</field>
+                                      </block>
+                                    </value>
+                                    <value name="B">
+                                      <shadow type="math_number" id="dpai26_b028">
+                                        <field name="NUM">0</field>
+                                      </shadow>
+                                    </value>
+                                  </block>
+                                </value>
+                                <statement name="DO0">
+                                  <block type="controls_if" id="dpai26_b049">
+                                    <value name="IF0">
+                                      <block type="logic_operation" id="dpai26_b036">
+                                        <field name="OP">AND</field>
+                                        <value name="A">
+                                          <block type="logic_compare" id="dpai26_b032">
+                                            <field name="OP">GT</field>
+                                            <value name="A">
+                                              <block type="variables_get" id="dpai26_b030">
+                                                <field name="VAR" id="dpai26_v14" variabletype="">MartiStart</field>
+                                              </block>
+                                            </value>
+                                            <value name="B">
+                                              <shadow type="math_number" id="dpai26_b031">
+                                                <field name="NUM">0</field>
+                                              </shadow>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <value name="B">
+                                          <block type="logic_compare" id="dpai26_b035">
+                                            <field name="OP">GTE</field>
+                                            <value name="A">
+                                              <block type="variables_get" id="dpai26_b033">
+                                                <field name="VAR" id="dpai26_v17" variabletype="">Loss Count</field>
+                                              </block>
+                                            </value>
+                                            <value name="B">
+                                              <block type="variables_get" id="dpai26_b034">
+                                                <field name="VAR" id="dpai26_v14" variabletype="">MartiStart</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                    <statement name="DO0">
+                                      <block type="controls_if" id="dpai26_b048">
+                                        <mutation else="1" />
+                                        <value name="IF0">
+                                          <block type="logic_compare" id="dpai26_b039">
+                                            <field name="OP">LTE</field>
+                                            <value name="A">
+                                              <block type="variables_get" id="dpai26_b037">
+                                                <field name="VAR" id="dpai26_v17" variabletype="">Loss Count</field>
+                                              </block>
+                                            </value>
+                                            <value name="B">
+                                              <block type="variables_get" id="dpai26_b038">
+                                                <field name="VAR" id="dpai26_v12" variabletype="">MartiLossLevel</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <statement name="DO0">
+                                          <block type="math_change" id="dpai26_b043">
+                                            <field name="VAR" id="dpai26_v09" variabletype="">Stake</field>
+                                            <value name="DELTA">
+                                              <block type="math_arithmetic" id="dpai26_b042">
+                                                <field name="OP">MULTIPLY</field>
+                                                <value name="A">
+                                                  <block type="variables_get" id="dpai26_b040">
+                                                    <field name="VAR" id="dpai26_v09" variabletype="">Stake</field>
+                                                  </block>
+                                                </value>
+                                                <value name="B">
+                                                  <block type="variables_get" id="dpai26_b041">
+                                                    <field name="VAR" id="dpai26_v13" variabletype="">MartiFactor</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </statement>
+                                        <statement name="ELSE">
+                                          <block type="notify" id="dpai26_b045">
+                                            <field name="NOTIFICATION_TYPE">info</field>
+                                            <field name="NOTIFICATION_SOUND">silent</field>
+                                            <value name="MESSAGE">
+                                              <shadow type="text" id="dpai26_b044">
+                                                <field name="TEXT">Martingale Reset</field>
+                                              </shadow>
+                                            </value>
+                                            <next>
+                                              <block type="variables_set" id="dpai26_b047">
+                                                <field name="VAR" id="dpai26_v09" variabletype="">Stake</field>
+                                                <value name="VALUE">
+                                                  <block type="variables_get" id="dpai26_b046">
+                                                    <field name="VAR" id="dpai26_v08" variabletype="">FirstStake</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </next>
+                                          </block>
+                                        </statement>
+                                      </block>
+                                    </statement>
+                                  </block>
+                                </statement>
+                              </block>
+                            </next>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </statement>
+                <next>
+                  <block type="variables_set" id="dpai26_b115">
+                    <field name="VAR" id="dpai26_v19" variabletype="">Continue</field>
+                    <value name="VALUE">
+                      <block type="logic_boolean" id="dpai26_b114">
+                        <field name="BOOL">FALSE</field>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="controls_if" id="dpai26_b136">
+                        <mutation elseif="1" else="1" />
+                        <value name="IF0">
+                          <block type="logic_compare" id="dpai26_b118">
+                            <field name="OP">GTE</field>
+                            <value name="A">
+                              <block type="variables_get" id="dpai26_b116">
+                                <field name="VAR" id="dpai26_v15" variabletype="">Profit</field>
+                              </block>
+                            </value>
+                            <value name="B">
+                              <block type="variables_get" id="dpai26_b117">
+                                <field name="VAR" id="dpai26_v10" variabletype="">TargetProfit</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <statement name="DO0">
+                          <block type="text_join" id="dpai26_b123">
+                            <field name="VARIABLE" id="dpai26_v20" variabletype="">text</field>
+                            <statement name="STACK">
+                              <block type="text_statement" id="dpai26_b121" movable="false">
+                                <value name="TEXT">
+                                  <shadow type="text" id="dpai26_b119">
+                                    <field name="TEXT">Take Profit Triggered Successfully!</field>
+                                  </shadow>
+                                </value>
+                                <next>
+                                  <block type="text_statement" id="dpai26_b122" movable="false">
+                                    <value name="TEXT">
+                                      <block type="variables_get" id="dpai26_b120">
+                                        <field name="VAR" id="dpai26_v15" variabletype="">Profit</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </next>
+                              </block>
+                            </statement>
+                            <next>
+                              <block type="text_print" id="dpai26_b125">
+                                <value name="TEXT">
+                                  <block type="variables_get" id="dpai26_b124">
+                                    <field name="VAR" id="dpai26_v20" variabletype="">text</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </next>
+                          </block>
+                        </statement>
+                        <value name="IF1">
+                          <block type="logic_compare" id="dpai26_b128">
+                            <field name="OP">LTE</field>
+                            <value name="A">
+                              <block type="variables_get" id="dpai26_b126">
+                                <field name="VAR" id="dpai26_v15" variabletype="">Profit</field>
+                              </block>
+                            </value>
+                            <value name="B">
+                              <block type="variables_get" id="dpai26_b127">
+                                <field name="VAR" id="dpai26_v11" variabletype="">Stoploss</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <statement name="DO1">
+                          <block type="text_join" id="dpai26_b133">
+                            <field name="VARIABLE" id="dpai26_v21" variabletype="">text1</field>
+                            <statement name="STACK">
+                              <block type="text_statement" id="dpai26_b131" movable="false">
+                                <value name="TEXT">
+                                  <shadow type="text" id="dpai26_b129">
+                                    <field name="TEXT">❌ Stop Loss reached — protecting your capital.</field>
+                                  </shadow>
+                                </value>
+                                <next>
+                                  <block type="text_statement" id="dpai26_b132" movable="false">
+                                    <value name="TEXT">
+                                      <block type="variables_get" id="dpai26_b130">
+                                        <field name="VAR" id="dpai26_v15" variabletype="">Profit</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </next>
+                              </block>
+                            </statement>
+                            <next>
+                              <block type="text_print" id="dpai26_b135">
+                                <value name="TEXT">
+                                  <block type="variables_get" id="dpai26_b134">
+                                    <field name="VAR" id="dpai26_v21" variabletype="">text1</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </next>
+                          </block>
+                        </statement>
+                        <statement name="ELSE">
+                          <block type="controls_if" id="dpai26_b100">
+                            <mutation else="1" />
+                            <value name="IF0">
+                              <block type="logic_compare" id="dpai26_b069">
+                                <field name="OP">GT</field>
+                                <value name="A">
+                                  <block type="variables_get" id="dpai26_b067">
+                                    <field name="VAR" id="dpai26_v15" variabletype="">Profit</field>
+                                  </block>
+                                </value>
+                                <value name="B">
+                                  <shadow type="math_number" id="dpai26_b068">
+                                    <field name="NUM">0</field>
+                                  </shadow>
+                                </value>
+                              </block>
+                            </value>
+                            <statement name="DO0">
+                              <block type="text_join" id="dpai26_b082">
+                                <field name="VARIABLE" id="dpai26_v22" variabletype="">text2</field>
+                                <statement name="STACK">
+                                  <block type="text_statement" id="dpai26_b076" movable="false">
+                                    <value name="TEXT">
+                                      <shadow type="text" id="dpai26_b070">
+                                        <field name="TEXT">Total profit $</field>
+                                      </shadow>
+                                    </value>
+                                    <next>
+                                      <block type="text_statement" id="dpai26_b077" movable="false">
+                                        <value name="TEXT">
+                                          <block type="variables_get" id="dpai26_b071">
+                                            <field name="VAR" id="dpai26_v15" variabletype="">Profit</field>
+                                          </block>
+                                        </value>
+                                        <next>
+                                          <block type="text_statement" id="dpai26_b078" movable="false">
+                                            <value name="TEXT">
+                                              <shadow type="text" id="dpai26_b072">
+                                                <field name="TEXT"> || Loss Level </field>
+                                              </shadow>
+                                            </value>
+                                            <next>
+                                              <block type="text_statement" id="dpai26_b079" movable="false">
+                                                <value name="TEXT">
+                                                  <block type="variables_get" id="dpai26_b073">
+                                                    <field name="VAR" id="dpai26_v18" variabletype="">Loss Level</field>
+                                                  </block>
+                                                </value>
+                                                <next>
+                                                  <block type="text_statement" id="dpai26_b080" movable="false">
+                                                    <value name="TEXT">
+                                                      <shadow type="text" id="dpai26_b074">
+                                                        <field name="TEXT"> || Loss Count </field>
+                                                      </shadow>
+                                                    </value>
+                                                    <next>
+                                                      <block type="text_statement" id="dpai26_b081" movable="false">
+                                                        <value name="TEXT">
+                                                          <block type="variables_get" id="dpai26_b075">
+                                                            <field name="VAR" id="dpai26_v17" variabletype="">Loss Count</field>
+                                                          </block>
+                                                        </value>
+                                                      </block>
+                                                    </next>
+                                                  </block>
+                                                </next>
+                                              </block>
+                                            </next>
+                                          </block>
+                                        </next>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </statement>
+                                <next>
+                                  <block type="notify" id="dpai26_b084">
+                                    <field name="NOTIFICATION_TYPE">success</field>
+                                    <field name="NOTIFICATION_SOUND">earned-money</field>
+                                    <value name="MESSAGE">
+                                      <block type="variables_get" id="dpai26_b083">
+                                        <field name="VAR" id="dpai26_v22" variabletype="">text2</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </next>
+                              </block>
+                            </statement>
+                            <statement name="ELSE">
+                              <block type="text_join" id="dpai26_b097">
+                                <field name="VARIABLE" id="dpai26_v23" variabletype="">text3</field>
+                                <statement name="STACK">
+                                  <block type="text_statement" id="dpai26_b091" movable="false">
+                                    <value name="TEXT">
+                                      <shadow type="text" id="dpai26_b085">
+                                        <field name="TEXT">Total Loss $</field>
+                                      </shadow>
+                                    </value>
+                                    <next>
+                                      <block type="text_statement" id="dpai26_b092" movable="false">
+                                        <value name="TEXT">
+                                          <block type="variables_get" id="dpai26_b086">
+                                            <field name="VAR" id="dpai26_v15" variabletype="">Profit</field>
+                                          </block>
+                                        </value>
+                                        <next>
+                                          <block type="text_statement" id="dpai26_b093" movable="false">
+                                            <value name="TEXT">
+                                              <shadow type="text" id="dpai26_b087">
+                                                <field name="TEXT"> || Loss Level </field>
+                                              </shadow>
+                                            </value>
+                                            <next>
+                                              <block type="text_statement" id="dpai26_b094" movable="false">
+                                                <value name="TEXT">
+                                                  <block type="variables_get" id="dpai26_b088">
+                                                    <field name="VAR" id="dpai26_v18" variabletype="">Loss Level</field>
+                                                  </block>
+                                                </value>
+                                                <next>
+                                                  <block type="text_statement" id="dpai26_b095" movable="false">
+                                                    <value name="TEXT">
+                                                      <shadow type="text" id="dpai26_b089">
+                                                        <field name="TEXT"> || Loss Count </field>
+                                                      </shadow>
+                                                    </value>
+                                                    <next>
+                                                      <block type="text_statement" id="dpai26_b096" movable="false">
+                                                        <value name="TEXT">
+                                                          <block type="variables_get" id="dpai26_b090">
+                                                            <field name="VAR" id="dpai26_v17" variabletype="">Loss Count</field>
+                                                          </block>
+                                                        </value>
+                                                      </block>
+                                                    </next>
+                                                  </block>
+                                                </next>
+                                              </block>
+                                            </next>
+                                          </block>
+                                        </next>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </statement>
+                                <next>
+                                  <block type="notify" id="dpai26_b099">
+                                    <field name="NOTIFICATION_TYPE">error</field>
+                                    <field name="NOTIFICATION_SOUND">error</field>
+                                    <value name="MESSAGE">
+                                      <block type="variables_get" id="dpai26_b098">
+                                        <field name="VAR" id="dpai26_v23" variabletype="">text3</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </next>
+                              </block>
+                            </statement>
+                            <next>
+                              <block type="variables_set" id="dpai26_b102">
+                                <field name="VAR" id="dpai26_v19" variabletype="">Continue</field>
+                                <value name="VALUE">
+                                  <block type="logic_boolean" id="dpai26_b101">
+                                    <field name="BOOL">TRUE</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </next>
+                          </block>
+                        </statement>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+    <value name="RETURN">
+      <block type="variables_get" id="dpai26_b137">
+        <field name="VAR" id="dpai26_v19" variabletype="">Continue</field>
+      </block>
+    </value>
+  </block>
+</xml>
