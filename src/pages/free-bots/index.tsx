@@ -119,6 +119,16 @@ export const BOTS: Bot[] = [
         rating: 5,
     },
     {
+        id: 'maziwa-printer-ai-2026',
+        name: 'Maziwa Printer AI Version 2026',
+        description:
+            'One-tick Digit Over 1 bot on Volatility 75 (1s), with adjustable stake, martingale settings, take profit and stop loss.',
+        fileName: 'Maziwa_Printer_AI_Version_2026.xml',
+        category: 'Over/Under',
+        icon: '🤖',
+        is_premium: true,
+    },
+    {
         id: '7',
         name: 'Maziwa Auto Premium',
         description:
