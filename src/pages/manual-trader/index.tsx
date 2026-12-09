@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { redirectToLogin } from '@/components/shared';
+import { run_panel as RUN_PANEL_TABS } from '@/constants/run-panel';
 import { V2GetActiveToken } from '@/external/bot-skeleton/services/api/appId';
 import usePublicMarketFeed from '@/hooks/usePublicMarketFeed';
 import { useStore } from '@/hooks/useStore';
@@ -13,7 +14,10 @@ import './manual-trader.scss';
 
 const DEFAULT_SYMBOL = 'R_100';
 const MAX_TICK_HISTORY = 1000;
-const DEFAULT_SAMPLE = 100;
+const DEFAULT_SAMPLE = 1000;
+// One extra starting price is needed to compare 1000 successive moves.
+const HISTORY_PRICE_COUNT = MAX_TICK_HISTORY + 1;
+const QUOTE_REFRESH_MS = 5000;
 const MIN_SAMPLE = 10;
 
 // Deriv prices tick contracts over 1 to 10 ticks; asking for more comes back
@@ -36,6 +40,11 @@ const STRONG_EDGE = 10;
 const VOLATILITY_SYMBOL = /^(R_\d+|1HZ\d+V)$/;
 
 type TOutcome = { count: number; label: string; pct: number };
+type TQuote = { ask: number; payout: number };
+type TQuoteState = { key: string; quote: TQuote | null; error: string | null };
+
+const clampSample = (value: number) => Math.min(MAX_TICK_HISTORY, Math.max(MIN_SAMPLE, Math.trunc(value)));
+const formatMoney = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 });
 
 /**
  * Every trade type Deriv offers on these markets, each a pair of opposing
@@ -60,7 +69,7 @@ type TTradeType = keyof typeof TRADE_TYPES;
 
 const ManualTrader = observer(() => {
     const { feed, isConnected } = usePublicMarketFeed();
-    const { client, oauth_session } = useStore() ?? {};
+    const { client, oauth_session, run_panel } = useStore() ?? {};
     const { localize } = useTranslations();
     const trade = useManualTrade();
 
@@ -68,12 +77,18 @@ const ManualTrader = observer(() => {
     const [symbol, setSymbol] = useState(DEFAULT_SYMBOL);
     const [trade_type, setTradeType] = useState<TTradeType>('Rise/Fall');
     const [sample_size, setSampleSize] = useState(DEFAULT_SAMPLE);
+    const [sample_input, setSampleInput] = useState(String(DEFAULT_SAMPLE));
     const [prices, setPrices] = useState<number[]>([]);
     const [decimals, setDecimals] = useState(2);
 
     const [side, setSide] = useState<'left' | 'right'>('left');
     const [duration, setDuration] = useState(1);
-    const [stake, setStake] = useState(1);
+    const [stake_input, setStakeInput] = useState('0.35');
+    const stake = Number(stake_input);
+    const valid_stake = stake_input.trim() !== '' && Number.isFinite(stake) && stake >= 0.35;
+    const [quote_state, setQuoteState] = useState<TQuoteState | null>(null);
+    const [contract_id, setContractId] = useState<number | null>(null);
+    const run_in_flight = useRef(false);
     const [prediction, setPrediction] = useState(5);
     const [allow_equals, setAllowEquals] = useState(false);
     // What the last click actually did. The contract itself is recorded in the
@@ -94,6 +109,55 @@ const ManualTrader = observer(() => {
     const has_session = is_logged_in || Boolean(getStoredAccessToken() || V2GetActiveToken());
     const currency = oauth_session?.currency || (is_logged_in && (client?.currency as string)) || 'USD';
     const config = TRADE_TYPES[trade_type];
+    const contract_type = trade_type === 'Rise/Fall' && allow_equals
+        ? (side === 'left' ? 'CALLE' : 'PUTE')
+        : config[side];
+
+    // Price the exact selected ticket on the same read-only public endpoint
+    // used by the other market widgets. A preview quote never buys a contract.
+    const quote_key = JSON.stringify({
+        amount: valid_stake ? stake : null,
+        basis: 'stake',
+        currency,
+        contract_type,
+        duration,
+        duration_unit: 't',
+        underlying_symbol: symbol,
+        ...(config.barrier ? { barrier: prediction } : {}),
+    });
+    const current_quote = isConnected && valid_stake && quote_state?.key === quote_key ? quote_state : null;
+    const quote = current_quote?.quote ?? null;
+    const potential_return = quote ? quote.payout - quote.ask : null;
+    const return_pct = quote && quote.ask > 0 ? ((quote.payout - quote.ask) / quote.ask) * 100 : null;
+
+    useEffect(() => {
+        if (!isConnected || !valid_stake) {
+            setQuoteState(null);
+            return undefined;
+        }
+        let cancelled = false;
+        let timer: ReturnType<typeof setTimeout>;
+        const price = async () => {
+            try {
+                const response = await feed.getProposal(JSON.parse(quote_key));
+                if (cancelled) return;
+                const ask = Number(response.proposal?.ask_price);
+                const payout = Number(response.proposal?.payout);
+                const usable = !response.error && Number.isFinite(ask) && ask > 0 && Number.isFinite(payout) && payout >= 0;
+                setQuoteState({ key: quote_key, quote: usable ? { ask, payout } : null, error: response.error?.message || (usable ? null : 'Quote unavailable') });
+            } catch {
+                if (!cancelled) setQuoteState({ key: quote_key, quote: null, error: 'Quote unavailable' });
+            } finally {
+                if (!cancelled) timer = setTimeout(price, QUOTE_REFRESH_MS);
+            }
+        };
+        // Coalesce edits to stake and duration instead of pricing every keystroke.
+        timer = setTimeout(price, 180);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [feed, isConnected, quote_key, valid_stake]);
 
     useEffect(() => {
         if (!isConnected) return;
@@ -104,31 +168,44 @@ const ManualTrader = observer(() => {
             });
     }, [isConnected, feed]);
 
-    // Seeded from history then kept current from the live stream, on the feed
-    // the rest of the app already holds open. No second socket.
-    const request_id = useRef(0);
+    // Seed a full window and preserve ticks that arrive while history loads.
+    // A stale history reply from the previous symbol must never overwrite it.
     useEffect(() => {
-        if (!isConnected) return undefined;
-        const id = ++request_id.current;
         setPrices([]);
-
-        feed.getTickHistory(symbol, MAX_TICK_HISTORY)
-            .then(({ pip_size, prices: history }) => {
-                if (id !== request_id.current) return;
-                setDecimals(toDecimalPlaces(pip_size) ?? 2);
-                setPrices(history);
-            })
-            .catch(() => {
-                // Non-fatal: the live stream still fills the window.
-            });
-
+        if (!isConnected) return undefined;
+        let cancelled = false;
+        let history_pending = true;
+        const buffered: { epoch: number; quote: number }[] = [];
         const unsubscribe = feed.subscribeTicks(symbol, tick => {
-            if (id !== request_id.current) return;
+            if (cancelled) return;
+            if (history_pending) {
+                buffered.push({ epoch: tick.epoch, quote: tick.quote });
+                if (buffered.length > HISTORY_PRICE_COUNT) buffered.shift();
+            }
             setDecimals(toDecimalPlaces(tick.pip_size) ?? 2);
-            setPrices(prev => [...prev, tick.quote].slice(-MAX_TICK_HISTORY));
+            setPrices(prev => [...prev, tick.quote].slice(-HISTORY_PRICE_COUNT));
         });
 
-        return () => unsubscribe();
+        feed.getTickHistory(symbol, HISTORY_PRICE_COUNT)
+            .then(({ pip_size, prices: history, times }) => {
+                if (cancelled) return;
+                const last_epoch = times[times.length - 1];
+                const newer = buffered.filter(tick => last_epoch === undefined || tick.epoch > last_epoch);
+                setDecimals(toDecimalPlaces(pip_size) ?? 2);
+                setPrices([...history, ...newer.map(tick => tick.quote)].slice(-HISTORY_PRICE_COUNT));
+            })
+            .catch(() => {
+                // Live ticks still populate the sample if history is unavailable.
+            })
+            .finally(() => {
+                history_pending = false;
+                buffered.length = 0;
+            });
+
+        return () => {
+            cancelled = true;
+            unsubscribe();
+        };
     }, [isConnected, feed, symbol]);
 
     // Rise/Fall reads the gap between consecutive ticks, so a sample of 100
@@ -145,7 +222,7 @@ const ManualTrader = observer(() => {
      * fewer than the sample; the digit types read every tick in it.
      */
     const outcomes = useMemo<TOutcome[]>(() => {
-        if (window_prices.length < 2) return [];
+        if (window_prices.length < (trade_type === 'Rise/Fall' ? 2 : 1)) return [];
 
         if (trade_type === 'Rise/Fall') {
             let rise = 0;
@@ -225,24 +302,30 @@ const ManualTrader = observer(() => {
             return;
         }
 
-        // Allow equals is Deriv's rise-or-equal pair: a tick landing exactly on
-        // the entry spot wins instead of losing. Only Rise/Fall has them.
-        const equals_type = side === 'left' ? 'CALLE' : 'PUTE';
-        const contract_type = trade_type === 'Rise/Fall' && allow_equals ? equals_type : config[side];
+        if (!valid_stake || run_in_flight.current || trade.is_placing) return;
+        run_in_flight.current = true;
         setPlaced(null);
-        const opened = await trade.placeTrades(
-            {
-                barrier: config.barrier ? prediction : undefined,
-                contract_type,
-                duration,
-                stake,
-                symbol,
-            },
-            1
-        );
-        // A refusal already reports itself through trade.error_message, so
-        // silence here means the reason is on screen already.
-        if (opened) setPlaced(localize('Contract bought. It is in your Transactions panel.'));
+        setContractId(null);
+        // Show the existing transaction drawer immediately. The shared Run /
+        // execution bar and trading engine are intentionally not changed.
+        run_panel?.setActiveTabIndex(RUN_PANEL_TABS.TRANSACTIONS);
+        run_panel?.toggleDrawer(true);
+        try {
+            const opened = await trade.placeTrades(
+                {
+                    barrier: config.barrier ? prediction : undefined,
+                    contract_type,
+                    duration,
+                    stake,
+                    symbol,
+                },
+                1,
+                id => setContractId(id)
+            );
+            if (opened) setPlaced(localize('Contract bought. See Transactions for the result.'));
+        } finally {
+            run_in_flight.current = false;
+        }
     };
 
     return (
@@ -278,23 +361,32 @@ const ManualTrader = observer(() => {
                         <div>
                             <span>{localize('Market analysis')}</span>
                             <b>{localize('{{count}} ticks', { count: sample_label })}</b>
+                            {sample_label < sample_size && <small>{localize('Collecting {{count}} ticks', { count: sample_size })}</small>}
                         </div>
                         <label className='mw-manual__sample'>
-                            <span>{localize('Sample')}</span>
+                            <span className='mw-manual__sample-icon' aria-hidden='true'>✎</span>
                             <input
                                 type='number'
                                 min={MIN_SAMPLE}
                                 max={MAX_TICK_HISTORY}
-                                value={sample_size}
-                                onChange={event =>
-                                    setSampleSize(
-                                        Math.min(
-                                            MAX_TICK_HISTORY,
-                                            Math.max(MIN_SAMPLE, Number(event.target.value) || MIN_SAMPLE)
-                                        )
-                                    )
-                                }
+                                step={1}
+                                value={sample_input}
+                                aria-label={localize('Number of analysis ticks')}
+                                onChange={event => {
+                                    const value = event.target.value;
+                                    setSampleInput(value);
+                                    const parsed = Number(value);
+                                    if (Number.isInteger(parsed) && parsed >= MIN_SAMPLE && parsed <= MAX_TICK_HISTORY) setSampleSize(parsed);
+                                }}
+                                onBlur={() => {
+                                    const parsed = Number(sample_input);
+                                    const next = sample_input.trim() && Number.isFinite(parsed) ? clampSample(parsed) : sample_size;
+                                    setSampleSize(next);
+                                    setSampleInput(String(next));
+                                }}
+                                onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
                             />
+                            <span>{localize('ticks')}</span>
                         </label>
                     </header>
 
@@ -338,6 +430,7 @@ const ManualTrader = observer(() => {
                             type='button'
                             className={`mw-manual__side${side === 'left' ? ' mw-manual__side--on' : ''}`}
                             onClick={() => setSide('left')}
+                            aria-pressed={side === 'left'}
                         >
                             {config.left_label}
                         </button>
@@ -345,6 +438,7 @@ const ManualTrader = observer(() => {
                             type='button'
                             className={`mw-manual__side${side === 'right' ? ' mw-manual__side--on' : ''}`}
                             onClick={() => setSide('right')}
+                            aria-pressed={side === 'right'}
                         >
                             {config.right_label}
                         </button>
@@ -397,8 +491,10 @@ const ManualTrader = observer(() => {
                             type='number'
                             min={0.35}
                             step={0.01}
-                            value={stake}
-                            onChange={event => setStake(Math.max(0.35, Number(event.target.value) || 0.35))}
+                            value={stake_input}
+                            aria-label={localize('Stake')}
+                            aria-invalid={!valid_stake}
+                            onChange={event => setStakeInput(event.target.value)}
                         />
                         <i>{currency}</i>
                     </label>
@@ -430,30 +526,32 @@ const ManualTrader = observer(() => {
                     <div className='mw-manual__payout'>
                         <div>
                             <span>{localize('Potential payout')}</span>
-                            <b>--</b>
+                            <b>{quote ? `${formatMoney(quote.payout)} ${currency}` : '--'}</b>
                         </div>
                         <div>
                             <span>{localize('Potential return')}</span>
-                            <b>--</b>
+                            <b>{potential_return !== null ? `${formatMoney(potential_return)} ${currency}` : '--'}</b>
+                            {return_pct !== null && <small>{`${return_pct >= 0 ? '+' : ''}${return_pct.toFixed(2)}%`}</small>}
                         </div>
                     </div>
-
-                    {/* Payout comes back on a proposal, and this page does not
-                        ask for one - so it says so rather than showing a number
-                        it has not been told. */}
-                    <p className='mw-manual__note'>
-                        {localize('Payout is quoted by Deriv when the contract is bought.')}
-                    </p>
+                    {!valid_stake && <p className='mw-manual__error'>{localize('Enter a valid stake of at least 0.35.')}</p>}
+                    {valid_stake && !quote && (
+                        <p className='mw-manual__note' role='status'>
+                            {current_quote?.error || localize(isConnected ? 'Getting live quote…' : 'Connecting to market data…')}
+                        </p>
+                    )}
 
                     {trade.error_message && <p className='mw-manual__error'>{trade.error_message}</p>}
-                    {placed && !trade.error_message && <p className='mw-manual__ok'>{placed}</p>}
+                    {trade.is_placing && <p className='mw-manual__note' role='status'>{localize('Submitting your contract…')}</p>}
+                    {placed && !trade.error_message && <p className='mw-manual__ok' role='status'>{placed}{contract_id !== null && ` #${contract_id}`}</p>}
                     {trade.pending_count > 0 && (
                         <p className='mw-manual__note'>
                             {localize('{{count}} contract still running.', { count: trade.pending_count })}
                         </p>
                     )}
 
-                    <button type='button' className='mw-manual__run' onClick={run} disabled={trade.is_placing}>
+                    <button type='button' className='mw-manual__run' onClick={run} disabled={trade.is_placing || (has_session && !valid_stake)}>
+                        <span aria-hidden='true'>▶</span>
                         {trade.is_placing ? localize('Buying...') : has_session ? localize('Run') : localize('Log in')}
                     </button>
 
