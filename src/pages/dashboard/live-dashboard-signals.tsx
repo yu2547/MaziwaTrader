@@ -12,6 +12,8 @@ import { SIGNAL_STALE_MS, TDashboardSignal } from './dashboard-signals-model';
 import { useDashboardSignals } from './use-dashboard-signals';
 import './live-dashboard-signals.scss';
 
+const DEFAULT_VISIBLE_SIGNALS = 3;
+
 const pct = (value: number) => value.toFixed(1).replace(/\.0$/, '') + '%';
 
 const LiveDashboardSignals = observer(() => {
@@ -33,7 +35,11 @@ const LiveDashboardSignals = observer(() => {
     const isDemo = () => oauth_session.is_authenticated ? oauth_session.account_type === 'demo' : !!client.is_virtual;
     const currency = oauth_session.is_authenticated ? oauth_session.currency : client.currency;
     const demo = isDemo();
-    const shown = showAll ? signals : signals.slice(0, 1);
+    const distinct = signals.filter((signal, index) => signals.findIndex(item => item.symbol === signal.symbol) === index);
+    const family = (signal: TDashboardSignal) => /^1HZ/.test(signal.symbol) ? 'fast' : /^JD/.test(signal.symbol) ? 'jump' : /^R_/.test(signal.symbol) ? 'standard' : signal.submarket;
+    const diverse = distinct.filter((signal, index) => distinct.findIndex(item => family(item) === family(signal)) === index);
+    const top = [...diverse, ...distinct.filter(signal => !diverse.includes(signal))].slice(0, DEFAULT_VISIBLE_SIGNALS);
+    const shown = showAll ? distinct : top;
 
     const loadSignal = async () => {
         if (busy.current || !selected || run_panel.is_stop_button_visible) return;
@@ -149,7 +155,7 @@ const LiveDashboardSignals = observer(() => {
                 </article>
             ))}
             {!signals.length && <div className='mw-dashboard-signals__empty'>{status === 'ready' ? localize('No markets meet the current historical filter. Watching for new signals…') : localize('Live signals will appear as market data arrives.')}</div>}
-            {signals.length > 1 && <button type='button' className='mw-dashboard-signal__details' onClick={() => setShowAll(value => !value)}>{showAll ? localize('Show top signal') : localize('View all {{count}} signals', { count: signals.length })}</button>}
+            {distinct.length > DEFAULT_VISIBLE_SIGNALS && <button type='button' className='mw-dashboard-signal__details' onClick={() => setShowAll(value => !value)}>{showAll ? localize('Show top 3 signals') : localize('View all {{count}} signals', { count: signals.length })}</button>}
             <p className='mw-dashboard-signals__note'>{localize('Based on the last 1,000 ticks and recent 200-tick agreement. Observed frequencies do not predict future outcomes or guarantee profit.')}</p>
             {selected && active && <div className='mw-dashboard-signal__confirm' role='group' aria-label={localize('Scanner parameters')}>
                 <strong>{selected.name} · {selected.label}</strong>
