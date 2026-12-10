@@ -172,3 +172,36 @@
     left: 0;
     top: 0;
 }
+
+// Chart-specific loading and recovery; never leave an empty workspace.
+.mw-chart-connection {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    min-height: 12rem;
+    width: 100%;
+    padding: 1.6rem;
+    color: var(--text-general);
+    text-align: center;
+
+    button {
+        padding: 0.7rem 1.4rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 6px;
+        background: var(--general-main-1);
+        color: var(--text-general);
+        cursor: pointer;
+    }
+
+    &--notice {
+        position: absolute;
+        inset: 0 auto auto 0;
+        width: 100%;
+        min-height: 0;
+        z-index: 3;
+        flex-direction: row;
+        background: var(--general-main-1);
+    }
+}

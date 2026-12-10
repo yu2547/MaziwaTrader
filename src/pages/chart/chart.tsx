@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
 import chart_api from '@/external/bot-skeleton/services/api/chart-api';
+import { normalizeActiveSymbols } from '@/external/bot-skeleton/services/api/active-symbols';
 import { useStore } from '@/hooks/useStore';
 import {
     ActiveSymbolsRequest,
@@ -12,23 +13,15 @@ import {
 } from '@deriv/api-types';
 import { ChartTitle, SmartChart } from '@deriv/deriv-charts';
 import { useDevice } from '@deriv-com/ui';
+import { localize } from '@deriv-com/translations';
 import ToolbarWidgets from './toolbar-widgets';
 import '@deriv/deriv-charts/dist/smartcharts.css';
 
-type TSubscription = {
-    [key: string]: null | {
-        unsubscribe?: () => void;
-    };
+type TChartStream = {
+    id?: string;
+    api: typeof chart_api.api;
+    listener?: { unsubscribe?: () => void };
 };
-
-type TError = null | {
-    error?: {
-        code?: string;
-        message?: string;
-    };
-};
-
-const subscriptions: TSubscription = {};
 
 // Hoisted to module scope: always the same empty array / no-op, so SmartChart
 // gets a genuinely stable reference across every re-render of Chart instead of a
@@ -60,14 +53,13 @@ const Chart = observer(({ show_digits_stats }: { show_digits_stats: boolean }) =
         updateGranularity,
         updateSymbol,
         setChartSubscriptionId,
-        chart_subscription_id,
     } = chart_store;
-    const chartSubscriptionIdRef = useRef(chart_subscription_id);
-
-    // The last stream SmartChart asked for, kept so it can be asked for again
-    // on a replaced socket. A ref rather than state: nothing renders from it,
-    // and writing it must not cost a render on every subscribe.
-    const last_subscribe_ref = useRef<{ callback: (data: any) => void; req: TicksStreamRequest } | null>(null);
+    const [is_connected, setIsConnected] = useState(chart_api.isConnected);
+    const [is_connection_slow, setIsConnectionSlow] = useState(false);
+    const [has_data_error, setHasDataError] = useState(false);
+    const [retry_version, setRetryVersion] = useState(0);
+    const stream_ref = useRef<TChartStream | null>(null);
+    const request_version = useRef(0);
     const { isDesktop, isMobile } = useDevice();
     const { is_drawer_open } = run_panel;
     const { is_chart_modal_visible } = dashboard;
@@ -95,22 +87,23 @@ const Chart = observer(({ show_digits_stats }: { show_digits_stats: boolean }) =
 
         setIsSafari(isSafariBrowser());
 
-        return () => {
-            // chart_api.api is undefined whenever the chart connection never
-            // established - which an OAuth session reaches by design, since
-            // chart-api.ts disables chart data rather than retrying an
-            // endpoint that cannot answer. Unguarded, this cleanup threw while
-            // navigating away from Charts, and the router's error boundary
-            // then replaced the whole route subtree - Layout, header and
-            // navigation included. ticks_service.js already guards the same
-            // call the same way.
-            chart_api.api?.forgetAll('ticks');
-        };
     }, []);
 
     useEffect(() => {
-        chartSubscriptionIdRef.current = chart_subscription_id;
-    }, [chart_subscription_id]);
+        const unsubscribe = chart_api.onConnectionChanged(setIsConnected);
+        setIsConnected(chart_api.isConnected());
+        chart_api.init();
+        return unsubscribe;
+    }, []);
+
+    useEffect(() => {
+        if (is_connected) {
+            setIsConnectionSlow(false);
+            return undefined;
+        }
+        const timer = setTimeout(() => setIsConnectionSlow(true), 8000);
+        return () => clearTimeout(timer);
+    }, [is_connected, retry_version]);
 
     // Keeps asking until there is a symbol. active_symbols arrives on the
     // trading connection, which routinely comes up after this mounts - so the
@@ -125,85 +118,97 @@ const Chart = observer(({ show_digits_stats }: { show_digits_stats: boolean }) =
         return () => clearInterval(timer);
     }, [symbol, updateSymbol]);
 
-    // requestAPI/requestForgetStream/requestSubscribe are all passed as props to
-    // SmartChart below - wrapped in useCallback so those props stay reference-stable
-    // across re-renders that don't actually need SmartChart to treat them as new
-    // (chart_api is a module-level singleton; chartSubscriptionIdRef is a ref, so
-    // reading .current doesn't need to be a dependency; setChartSubscriptionId is a
-    // MobX action, stable for the store's lifetime). No logic changed - same
-    // requests, same subscribe/forget calls, same callback invocation.
-    const requestAPI = useCallback((req: ServerTimeRequest | ActiveSymbolsRequest | TradingTimesRequest) => {
-        return chart_api.api.send(req);
+    // The new public API rejects old account/product filters and renames
+    // symbol fields. Adapt just the chart's market-list requests; leave all
+    // trading API calls untouched.
+    const requestAPI = useCallback(async (req: ServerTimeRequest | ActiveSymbolsRequest | TradingTimesRequest) => {
+        const api = chart_api.api;
+        if (!api || !chart_api.isConnected()) throw new Error('Chart market data is reconnecting');
+        try {
+            if ('active_symbols' in req) {
+                const response = await api.send({ active_symbols: req.active_symbols });
+                if (Array.isArray(response?.active_symbols)) {
+                    return { ...response, active_symbols: normalizeActiveSymbols(response.active_symbols) };
+                }
+                return response;
+            }
+            return await api.send(req);
+        } catch (error) {
+            setHasDataError(true);
+            throw error;
+        }
+    }, []);
+
+    // Each mounted chart owns its own stream. Never forget every tick
+    // subscription on this connection when one chart changes or closes.
+    const stopStream = useCallback(() => {
+        request_version.current += 1;
+        const stream = stream_ref.current;
+        stream_ref.current = null;
+        stream?.listener?.unsubscribe?.();
+        if (stream?.id && stream.api?.connection?.readyState === WebSocket.OPEN) {
+            Promise.resolve(stream.api.forget(stream.id)).catch(noop);
+        }
     }, []);
 
     const requestForgetStream = useCallback((subscription_id: string) => {
-        subscription_id && chart_api.api.forget(subscription_id);
-    }, []);
+        if (stream_ref.current?.id === subscription_id) stopStream();
+    }, [stopStream]);
 
     const requestSubscribe = useCallback(
         async (req: TicksStreamRequest, callback: (data: any) => void) => {
+            stopStream();
+            const version = request_version.current;
+            const api = chart_api.api;
+            if (!api || !chart_api.isConnected()) return;
             try {
-                // Held so the stream can be asked for again on a new socket -
-                // see the reconnect effect below. SmartChart calls this once
-                // per symbol/granularity and then expects ticks to keep
-                // arriving, so this is the only record of what it asked for.
-                last_subscribe_ref.current = { callback, req };
-                requestForgetStream(chartSubscriptionIdRef.current);
-                const history = await chart_api.api.send(req);
-                setChartSubscriptionId(history?.subscription.id);
-                if (history) callback(history);
-                if (req.subscribe === 1) {
-                    subscriptions[history?.subscription.id] = chart_api.api
-                        .onMessage()
-                        ?.subscribe(({ data }: { data: TicksHistoryResponse }) => {
+                const history = await api.send(req);
+                const id = history?.subscription?.id;
+                if (version !== request_version.current || api !== chart_api.api || !chart_api.isConnected()) {
+                    if (id && api.connection?.readyState === WebSocket.OPEN) {
+                        Promise.resolve(api.forget(id)).catch(noop);
+                    }
+                    return;
+                }
+                if (history?.error) throw history.error;
+                setHasDataError(false);
+                if (id) {
+                    setChartSubscriptionId(id);
+                    const stream: TChartStream = { id, api };
+                    stream_ref.current = stream;
+                    if (req.subscribe === 1) {
+                        stream.listener = api.onMessage()?.subscribe(({ data }: { data: TicksHistoryResponse }) => {
+                            if (version !== request_version.current || data?.subscription?.id !== id) return;
                             callback(data);
                         });
+                    }
                 }
-            } catch (e) {
-                // eslint-disable-next-line no-console
-                (e as TError)?.error?.code === 'MarketIsClosed' && callback([]); //if market is closed sending a empty array  to resolve
-                console.log((e as TError)?.error?.message);
+                if (history) callback(history);
+            } catch (error) {
+                if (version !== request_version.current) return;
+                setHasDataError(true);
+                const code = (error as { code?: string; error?: { code?: string } })?.error?.code ??
+                    (error as { code?: string })?.code;
+                if (code === 'MarketIsClosed') callback([]);
             }
         },
-        [requestForgetStream, setChartSubscriptionId]
+        [setChartSubscriptionId, stopStream]
     );
 
-    // Re-asks for the tick stream whenever the chart's socket is replaced.
-    //
-    // Without this the chart reconnects and then stays silent for the rest of
-    // the session: the rxjs listener in requestSubscribe is bound to the socket
-    // that existed when SmartChart first subscribed, and the ticks_history
-    // stream it asked for belonged to that socket too. Both die with it,
-    // SmartChart has no idea anything happened, and the only cure was reloading
-    // the page - which is exactly what the frozen tick pointer was.
-    //
-    // Replays the last request rather than trying to revive the old
-    // subscription: its id names a stream on a socket that no longer exists,
-    // so there is nothing on the new one to forget or resume.
-    //
-    // Placed below requestSubscribe rather than beside the other effects
-    // because it depends on it - read before it is initialised, the dependency
-    // array alone would throw during render.
-    useEffect(
-        () =>
-            chart_api.onReconnected(() => {
-                const last = last_subscribe_ref.current;
-                if (!last) return;
+    // A new connection mounts a fresh SmartChart and requests history again,
+    // rather than leaving callbacks attached to the old socket.
+    useEffect(() => {
+        setHasDataError(false);
+        return stopStream;
+    }, [is_connected, retry_version, stopStream]);
 
-                Object.keys(subscriptions).forEach(id => {
-                    subscriptions[id]?.unsubscribe?.();
-                    delete subscriptions[id];
-                });
-
-                // Cleared before replaying so requestSubscribe does not try to
-                // forget the dead socket's id on the new connection.
-                chartSubscriptionIdRef.current = '';
-                setChartSubscriptionId('');
-
-                requestSubscribe(last.req, last.callback);
-            }),
-        [requestSubscribe, setChartSubscriptionId]
-    );
+    const retryChart = () => {
+        stopStream();
+        setHasDataError(false);
+        setIsConnectionSlow(false);
+        setRetryVersion(value => value + 1);
+        chart_api.init();
+    };
 
     // Same reasoning as requestAPI/requestSubscribe above - stable references for
     // props SmartChart receives, not new behavior. setChartStatus/updateChartType/
@@ -224,8 +229,15 @@ const Chart = observer(({ show_digits_stats }: { show_digits_stats: boolean }) =
     );
     const topWidgets = useCallback(() => <ChartTitle onChange={onSymbolChange} />, [onSymbolChange]);
 
-    if (!symbol) return null;
-    const is_connection_opened = !!chart_api?.api;
+    const is_connection_opened = is_connected;
+    if (!is_connection_opened || !symbol) {
+        return (
+            <div className='mw-chart-connection' role='status'>
+                <p>{localize(is_connection_slow ? 'Chart market data is unavailable. Please retry.' : 'Connecting to live market data…')}</p>
+                <button type='button' onClick={retryChart}>{localize('Retry')}</button>
+            </div>
+        );
+    }
     return (
         <div
             className={classNames('dashboard__chart-wrapper', {
@@ -235,7 +247,14 @@ const Chart = observer(({ show_digits_stats }: { show_digits_stats: boolean }) =
             })}
             dir='ltr'
         >
+            {has_data_error && (
+                <div className='mw-chart-connection mw-chart-connection--notice' role='status'>
+                    <span>{localize('Chart data could not be loaded.')}</span>
+                    <button type='button' onClick={retryChart}>{localize('Retry')}</button>
+                </div>
+            )}
             <SmartChart
+                key={retry_version}
                 id='dbot'
                 barriers={EMPTY_BARRIERS}
                 showLastDigitStats={show_digits_stats}
@@ -249,7 +268,7 @@ const Chart = observer(({ show_digits_stats }: { show_digits_stats: boolean }) =
                 granularity={granularity}
                 requestAPI={requestAPI}
                 requestForget={noop}
-                requestForgetStream={noop}
+                requestForgetStream={requestForgetStream}
                 requestSubscribe={requestSubscribe}
                 settings={settings}
                 symbol={symbol}
