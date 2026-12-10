@@ -27,6 +27,20 @@ describe('catalogue execution-only fast path', () => {
         expect(getFastBotPurchaseType(workspace(ids, [], { getFieldValue: () => 'DIGITUNDER' }), originalOptions, trade)).toBeNull();
         expect(getFastBotPurchaseType(workspace(ids), originalOptions, { ...trade, duration: 2 })).toBeNull();
     });
+    it.each([
+        [['ss_trade_root', 'ss_before', 'ss_purchase'], 'DIGITEVEN', 'DIGITODD'],
+        [['da_trade_root', 'da_before', 'da_purchase'], 'CALL', 'PUT'],
+    ])('recognises verified single-side catalogue bots without changing the contract', (ids, side, opposite) => {
+        const botOptions = { symbol: '1HZ100V', contractTypes: [side, opposite] };
+        const fields = { getFieldValue: () => side };
+        expect(getFastBotPurchaseType(workspace(ids, [], fields), botOptions, trade)).toBe(side);
+        expect(getFastBotPurchaseType(workspace(ids, [], { getFieldValue: () => opposite }), botOptions, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(ids, [], fields), { ...botOptions, contractTypes: [opposite] }, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(ids, [{ type: 'last_digit' }], fields), botOptions, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(ids, [], { ...fields, getNextBlock: () => ({ type: 'controls_if' }) }), botOptions, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(ids, [], fields), botOptions, { ...trade, duration: 2 })).toBeNull();
+        expect(getFastBotPurchaseType(workspace(ids, [], fields), botOptions, { ...trade, basis: 'payout' })).toBeNull();
+    });
     it('does not accelerate another bot or a changed purchase condition', () => {
         expect(getFastBotPurchaseType(workspace(['other', 'before', 'buy']), options, trade)).toBeNull();
         expect(getFastBotPurchaseType(workspace(identifiers[0], [{ type: 'tick_analysis' }]), options, trade)).toBeNull();
