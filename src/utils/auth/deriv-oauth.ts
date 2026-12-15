@@ -14,6 +14,8 @@ import { generateCodeChallenge, generateCodeVerifier, generateState } from './pk
  */
 
 const DERIV_OAUTH_HOST = 'https://auth.deriv.com';
+const MAZIWA_CANONICAL_ORIGIN = 'https://www.maziwatrader.com';
+export const DERIV_LOGIN_HANDOFF_PARAM = 'start_trading';
 // 'account_manage' is not granted to this App ID (confirmed live: Deriv's
 // authorization server rejects the whole request with invalid_scope when
 // it's requested, and accepts it when only 'trade' is requested). Until the
@@ -54,9 +56,28 @@ export class DerivOAuthError extends Error {
     }
 }
 
-const getRedirectUri = () => `${window.location.origin}/callback`;
+const isLocalOrigin = () => /^https?:\/\/localhost(?::\d+)?$/i.test(window.location.origin);
+
+const getRedirectUri = () =>
+    isLocalOrigin() ? `${window.location.origin}/callback` : `${MAZIWA_CANONICAL_ORIGIN}/callback`;
+
+export const consumeDerivLoginHandoff = (): boolean => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get(DERIV_LOGIN_HANDOFF_PARAM) !== '1') return false;
+
+    url.searchParams.delete(DERIV_LOGIN_HANDOFF_PARAM);
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    return true;
+};
 
 export const beginDerivLogin = async (): Promise<void> => {
+    if (!isLocalOrigin() && window.location.origin !== MAZIWA_CANONICAL_ORIGIN) {
+        const handoff = new URL(MAZIWA_CANONICAL_ORIGIN);
+        handoff.searchParams.set(DERIV_LOGIN_HANDOFF_PARAM, '1');
+        window.location.assign(handoff.toString());
+        return;
+    }
+
     const code_verifier = generateCodeVerifier();
     const code_challenge = await generateCodeChallenge(code_verifier);
     const state = generateState();
@@ -72,7 +93,6 @@ export const beginDerivLogin = async (): Promise<void> => {
         state,
         code_challenge,
         code_challenge_method: 'S256',
-        brand: 'deriv',
     });
 
     const url = `${DERIV_OAUTH_HOST}/oauth2/auth?${params.toString()}`;

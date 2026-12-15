@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { beginDerivLogin, consumeDerivLoginHandoff } from '@/utils/auth/deriv-oauth';
 import AnimatedBackground from './components/animated-background';
 import FeaturesSection from './components/features-section';
 import HeroSection from './components/hero-section';
@@ -20,6 +22,11 @@ type TLandingPageProps = {
 };
 
 const LandingPage = ({ is_revealed = true }: TLandingPageProps) => {
+    useEffect(() => {
+        if (!consumeDerivLoginHandoff()) return;
+        void beginDerivLogin();
+    }, []);
+
     return (
         <div className='mw-landing'>
             <AnimatedBackground />
