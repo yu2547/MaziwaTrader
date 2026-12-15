@@ -294,6 +294,7 @@ const BulkTraderPage = observer(() => {
                 symbol: selected_symbol,
                 stake,
                 duration: duration_ticks,
+                direct_buy: true,
                 ...(config.barrier ? { barrier } : {}),
             },
             requested
