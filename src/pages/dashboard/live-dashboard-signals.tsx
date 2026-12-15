@@ -12,6 +12,7 @@ import { SIGNAL_STALE_MS, TDashboardSignal } from './dashboard-signals-model';
 import { useDashboardSignals } from './use-dashboard-signals';
 import './live-dashboard-signals.scss';
 
+const DEFAULT_SIGNAL_STAKE = 0.5;
 const pct = (value: number) => value.toFixed(1).replace(/\.0$/, '') + '%';
 
 const LiveDashboardSignals = observer(() => {
@@ -21,8 +22,6 @@ const LiveDashboardSignals = observer(() => {
     const { signals, progress, status, isConnected } = useDashboardSignals(active);
 
     const [expanded, setExpanded] = useState<string | null>(null);
-    const [selected, setSelected] = useState<TDashboardSignal | null>(null);
-    const [stake, setStake] = useState('0.5');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const busy = useRef(false);
@@ -35,24 +34,19 @@ const LiveDashboardSignals = observer(() => {
         };
     }, []);
 
-    useEffect(() => {
-        if (!active && !busy.current) setSelected(null);
-    }, [active]);
-
     const accountId = () =>
         oauth_session.is_authenticated ? oauth_session.account_id : client.loginid;
     const isDemo = () =>
         oauth_session.is_authenticated ? oauth_session.account_type === 'demo' : !!client.is_virtual;
     const currency = oauth_session.is_authenticated ? oauth_session.currency : client.currency;
-    const demo = isDemo();
 
-    const loadSignal = async () => {
-        if (busy.current || !selected || run_panel.is_stop_button_visible) return;
+    const loadSignal = async (requested: TDashboardSignal) => {
+        if (busy.current || run_panel.is_stop_button_visible) return;
 
         const signal = signals.find(
-            item => item.symbol === selected.symbol && item.side === selected.side
+            item => item.symbol === requested.symbol && item.side === requested.side
         );
-        const amount = Number(stake);
+        const amount = DEFAULT_SIGNAL_STAKE;
 
         if (!active || !isConnected || !signal || Date.now() - signal.updatedAt > SIGNAL_STALE_MS) {
             setError(localize('This signal has changed or expired. Select a fresh signal.'));
@@ -60,7 +54,7 @@ const LiveDashboardSignals = observer(() => {
         }
 
         if (!Number.isFinite(amount) || amount <= 0 || !accountId() || !currency) {
-            setError(localize('Sign in and enter a valid stake before loading the bot.'));
+            setError(localize('Sign in before loading the signal bot.'));
             return;
         }
 
@@ -174,7 +168,6 @@ const LiveDashboardSignals = observer(() => {
                 }
             }
 
-            if (mounted.current) setSelected(null);
         } catch (err) {
             const message =
                 err instanceof Error ? err.message : localize('Could not load the signal.');
@@ -342,11 +335,13 @@ const LiveDashboardSignals = observer(() => {
                                 }
                                 disabled={loading || run_panel.is_stop_button_visible}
                                 onClick={() => {
-                                    setSelected(signal);
                                     setError('');
+                                    void loadSignal(signal);
                                 }}
                             >
-                                ⚡ {localize('Load {{signal}} Signal', { signal: signal.label })}
+                                ⚡ {loading
+                                    ? localize('Loading…')
+                                    : localize('Load {{signal}} Signal', { signal: signal.label })}
                             </button>
                         </article>
                     );
@@ -358,68 +353,6 @@ const LiveDashboardSignals = observer(() => {
                     {status === 'ready'
                         ? localize('No live markets currently meet the signal threshold. Scanning continues…')
                         : localize('Live signals will appear as the 1,000-tick market scans complete.')}
-                </div>
-            )}
-
-            {selected && active && (
-                <div
-                    className='mw-dashboard-signal__confirm'
-                    role='group'
-                    aria-label={localize('Scanner parameters')}
-                >
-                    <strong>
-                        {selected.name} · {selected.label}
-                    </strong>
-
-                    <label>
-                        {localize('Stake ({{currency}})', { currency: currency || 'USD' })}
-                        <input
-                            type='number'
-                            min='0.01'
-                            step='0.01'
-                            value={stake}
-                            onChange={event => setStake(event.target.value)}
-                            disabled={loading}
-                        />
-                    </label>
-
-                    <p>
-                        {selected.family === 'overunder'
-                            ? localize(
-                                  'Entry digit {{digit}}; waits for the next confirming tick. Single-contract trial, no Martingale.',
-                                  { digit: selected.entryDigit }
-                              )
-                            : localize(
-                                  '{{signal}} signal from the current 1,000-tick scan. Single-contract trial, no Martingale.',
-                                  { signal: selected.label }
-                              )}
-                    </p>
-
-                    <p>
-                        {demo
-                            ? localize('Demo account: confirm to load and start the scanner.')
-                            : localize(
-                                  'Real account: load the bot, review the settings, then press Run in Bot Builder.'
-                              )}
-                    </p>
-
-                    <div className='mw-dashboard-signal__confirm-actions'>
-                        <button type='button' disabled={loading} onClick={() => setSelected(null)}>
-                            {localize('Cancel')}
-                        </button>
-                        <button
-                            type='button'
-                            disabled={loading || run_panel.is_stop_button_visible}
-                            className='mw-dashboard-signal__load'
-                            onClick={() => void loadSignal()}
-                        >
-                            {loading
-                                ? localize('Loading…')
-                                : demo
-                                  ? localize('Start demo bot')
-                                  : localize('Load scanner bot')}
-                        </button>
-                    </div>
                 </div>
             )}
 
