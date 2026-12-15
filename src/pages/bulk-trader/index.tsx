@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import usePublicMarketFeed from '@/hooks/usePublicMarketFeed';
 import { useStore } from '@/hooks/useStore';
-import { RUN_PANEL_TABS } from '@/constants/bot-contents';
+import { run_panel as RUN_PANEL_TABS } from '@/constants/run-panel';
 import { TActiveSymbol, TTick } from '@/utils/market-data/public-market-feed';
 import { useTranslations } from '@deriv-com/translations';
 import useManualTrade from './use-manual-trade';
