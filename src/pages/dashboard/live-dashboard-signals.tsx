@@ -13,6 +13,39 @@ import { useDashboardSignals } from './use-dashboard-signals';
 import './live-dashboard-signals.scss';
 
 const DEFAULT_SIGNAL_STAKE = 0.5;
+const PHONE_VISIBLE_SIGNALS = 5;
+
+const marketFamily = (signal: TDashboardSignal) => {
+    if (/^1HZ/.test(signal.symbol)) return 'volatility-1s';
+    if (/^R_/.test(signal.symbol)) return 'volatility';
+    if (/^JD/.test(signal.symbol)) return 'jump';
+    return signal.submarket || signal.market || signal.symbol;
+};
+
+const pickDiverseSignals = (signals: TDashboardSignal[], limit: number) => {
+    const unique = signals.filter(
+        (signal, index) => signals.findIndex(item => item.symbol === signal.symbol) === index
+    );
+    const picked: TDashboardSignal[] = [];
+    const usedFamilies = new Set<string>();
+
+    for (const signal of unique) {
+        const family = marketFamily(signal);
+        if (usedFamilies.has(family)) continue;
+        picked.push(signal);
+        usedFamilies.add(family);
+        if (picked.length === limit) return picked;
+    }
+
+    for (const signal of unique) {
+        if (picked.some(item => item.symbol === signal.symbol)) continue;
+        picked.push(signal);
+        if (picked.length === limit) break;
+    }
+
+    return picked;
+};
+
 const pct = (value: number) => value.toFixed(1).replace(/\.0$/, '') + '%';
 
 const LiveDashboardSignals = observer(() => {
@@ -48,8 +81,8 @@ const LiveDashboardSignals = observer(() => {
     const isDemo = () =>
         oauth_session.is_authenticated ? oauth_session.account_type === 'demo' : !!client.is_virtual;
     const currency = oauth_session.is_authenticated ? oauth_session.currency : client.currency;
-    const maxVisibleSignals = isPhone ? 5 : 10;
-    const visibleSignals = signals.slice(0, maxVisibleSignals);
+    const maxVisibleSignals = isPhone ? PHONE_VISIBLE_SIGNALS : 10;
+    const visibleSignals = pickDiverseSignals(signals, maxVisibleSignals);
 
     const loadSignal = async (requested: TDashboardSignal) => {
         if (busy.current || run_panel.is_stop_button_visible) return;
