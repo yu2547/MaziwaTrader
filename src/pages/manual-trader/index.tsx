@@ -321,6 +321,7 @@ const ManualTrader = observer(() => {
                 {
                     barrier: config.barrier ? prediction : undefined,
                     contract_type,
+                    direct_buy: true,
                     duration,
                     stake,
                     symbol,
