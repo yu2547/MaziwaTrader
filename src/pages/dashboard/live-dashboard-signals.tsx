@@ -13,7 +13,7 @@ import { useDashboardSignals } from './use-dashboard-signals';
 import './live-dashboard-signals.scss';
 
 const DEFAULT_SIGNAL_STAKE = 0.5;
-const PHONE_VISIBLE_SIGNALS = 3;
+const PHONE_VISIBLE_SIGNALS = 5;
 
 const marketFamily = (signal: TDashboardSignal) => {
     if (/^1HZ/.test(signal.symbol)) return 'volatility-1s';
