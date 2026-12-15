@@ -50,6 +50,14 @@ export type TPlaceTradeParams = {
     payout_per_point?: string;
     /** Take profit / stop loss, which Deriv carries as orders on the contract. */
     limit_order?: Record<string, number>;
+    /**
+     * Manual Trader can buy directly from the selected parameters instead of
+     * waiting for a second authenticated proposal after the user presses Run.
+     * The payout preview is already maintained separately on the public market
+     * feed, so requiring another proposal here only adds latency to the click.
+     * Other callers keep the existing proposal -> buy path by default.
+     */
+    direct_buy?: boolean;
 };
 
 type TApiError = { error?: { message?: string; code?: string } };
@@ -308,6 +316,7 @@ const useManualTrade = () => {
                 growth_rate,
                 payout_per_point,
                 limit_order,
+                direct_buy = false,
             }: TPlaceTradeParams,
             on_contract?: (contract_id: number) => void,
             can_buy?: () => boolean
@@ -339,49 +348,87 @@ const useManualTrade = () => {
                 if (payout_per_point !== undefined) proposal_request.payout_per_point = payout_per_point;
                 if (limit_order !== undefined) proposal_request.limit_order = limit_order;
 
-                // Nothing has been bought at this point, so a price request that
-                // goes unanswered is safe to give up on and say so.
-                const proposal_response = await withTimeout<TProposalReply>(
-                    api.send(proposal_request),
-                    PRICE_TIMEOUT_MS,
-                    'Deriv did not answer the price request in time. Nothing was bought - check your connection and try again.'
-                );
-                if (readError(proposal_response)) {
-                    throw new Error(`Proposal rejected for ${contract_type} on ${symbol}: ${readError(proposal_response)}`);
-                }
-
-                const proposal = proposal_response.proposal;
-                if (!proposal?.id) {
-                    throw new Error(`Deriv returned no proposal ID for ${contract_type} on ${symbol}. No contract was purchased.`);
-                }
-                const price = Number(proposal.ask_price);
-                if (!Number.isFinite(price) || price <= 0) {
-                    throw new Error('Deriv returned no valid ask price. No contract was purchased.');
-                }
-
-                // An explicitly stopped AI session must not buy a proposal that returned late.
-                if (can_buy && (!can_buy() || api !== api_base.api || !api_base.is_authorized)) return false;
-
                 let buy_response: TBuyReply;
-                try {
-                    buy_response = await withTimeout<TBuyReply>(
-                        api.send({ buy: proposal.id, price }),
-                        BUY_TIMEOUT_MS,
-                        'The purchase was not confirmed in time.'
-                    );
-                } catch (thrown) {
-                    // A buy that goes unanswered is not the same as a buy that
-                    // failed - it may well have been taken. So nothing is
-                    // retried and nothing is claimed either way: the press ends,
-                    // and the trader is told to look before pressing again.
-                    if (thrown instanceof TimeoutError) {
-                        const unconfirmed =
-                            'Deriv did not confirm the purchase in time. It may still have been placed - check your open positions before buying again.';
-                        if (is_mounted.current) setErrorMessage(unconfirmed);
-                        globalObserver.emit('ui.log.error', unconfirmed);
-                        return false;
+
+                if (direct_buy) {
+                    // Manual Trader's Run button is an execution action, not a
+                    // quote action. The page already keeps a live payout quote
+                    // on the public feed, so send the contract parameters
+                    // straight to Deriv in one authenticated buy request.
+                    //
+                    // This is the same parameterised-buy shape the bot engine
+                    // uses when it has no proposal subscription. It removes the
+                    // extra proposal round trip that was leaving Run on
+                    // "Buying..." until PRICE_TIMEOUT_MS expired.
+                    if (can_buy && (!can_buy() || api !== api_base.api || !api_base.is_authorized)) return false;
+
+                    const parameters = { ...proposal_request };
+                    delete parameters.proposal;
+
+                    try {
+                        buy_response = await withTimeout<TBuyReply>(
+                            api.send({ buy: '1', price: stake, parameters }),
+                            BUY_TIMEOUT_MS,
+                            'The purchase was not confirmed in time.'
+                        );
+                    } catch (thrown) {
+                        // A direct buy that goes unanswered may still have
+                        // reached Deriv, so never retry it automatically.
+                        if (thrown instanceof TimeoutError) {
+                            const unconfirmed =
+                                'Deriv did not confirm the purchase in time. It may still have been placed - check your open positions before buying again.';
+                            if (is_mounted.current) setErrorMessage(unconfirmed);
+                            globalObserver.emit('ui.log.error', unconfirmed);
+                            return false;
+                        }
+                        throw thrown;
                     }
-                    throw thrown;
+                } else {
+                    // Existing Bulk Trader / AI path: obtain an authenticated
+                    // proposal first, then buy that proposal. Keeping it as the
+                    // default avoids changing those callers while Manual gets
+                    // its previous immediate-execution behaviour back.
+                    const proposal_response = await withTimeout<TProposalReply>(
+                        api.send(proposal_request),
+                        PRICE_TIMEOUT_MS,
+                        'Deriv did not answer the price request in time. Nothing was bought - check your connection and try again.'
+                    );
+                    if (readError(proposal_response)) {
+                        throw new Error(`Proposal rejected for ${contract_type} on ${symbol}: ${readError(proposal_response)}`);
+                    }
+
+                    const proposal = proposal_response.proposal;
+                    if (!proposal?.id) {
+                        throw new Error(`Deriv returned no proposal ID for ${contract_type} on ${symbol}. No contract was purchased.`);
+                    }
+                    const price = Number(proposal.ask_price);
+                    if (!Number.isFinite(price) || price <= 0) {
+                        throw new Error('Deriv returned no valid ask price. No contract was purchased.');
+                    }
+
+                    // An explicitly stopped AI session must not buy a proposal that returned late.
+                    if (can_buy && (!can_buy() || api !== api_base.api || !api_base.is_authorized)) return false;
+
+                    try {
+                        buy_response = await withTimeout<TBuyReply>(
+                            api.send({ buy: proposal.id, price }),
+                            BUY_TIMEOUT_MS,
+                            'The purchase was not confirmed in time.'
+                        );
+                    } catch (thrown) {
+                        // A buy that goes unanswered is not the same as a buy that
+                        // failed - it may well have been taken. So nothing is
+                        // retried and nothing is claimed either way: the press ends,
+                        // and the trader is told to look before pressing again.
+                        if (thrown instanceof TimeoutError) {
+                            const unconfirmed =
+                                'Deriv did not confirm the purchase in time. It may still have been placed - check your open positions before buying again.';
+                            if (is_mounted.current) setErrorMessage(unconfirmed);
+                            globalObserver.emit('ui.log.error', unconfirmed);
+                            return false;
+                        }
+                        throw thrown;
+                    }
                 }
                 if (readError(buy_response)) {
                     throw new Error(`Buy rejected for ${contract_type} on ${symbol}: ${readError(buy_response)}`);
