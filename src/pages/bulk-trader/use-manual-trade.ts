@@ -527,33 +527,45 @@ const useManualTrade = () => {
                     return 0;
                 }
                 if (is_mounted.current) setErrorMessage(null);
+
+                let completed = 0;
                 let opened = 0;
-                let consecutiveFailures = 0;
-                for (let i = 0; i < attempts; i += 1) {
-                    if (stop_batch_for_rate_limit.current || !is_mounted.current || (can_buy && !can_buy())) break;
-                    const placed = await placeTrade(params, on_contract, can_buy);
-                    if (placed) {
-                        opened += 1;
-                        consecutiveFailures = 0;
+
+                // Bulk Trader means one click = one concurrent batch. If the
+                // user selects 10, 20, 30, etc., submit all selected contracts
+                // without waiting for the previous purchase to finish.
+                const jobs = Array.from({ length: attempts }, () =>
+                    placeTrade(params, on_contract, can_buy).then(placed => {
+                        completed += 1;
+                        if (placed) opened += 1;
+                        if (is_mounted.current) {
+                            setBatchProgress({
+                                attempted: completed,
+                                requested: attempts,
+                                opened,
+                            });
+                        }
+                        return placed;
+                    })
+                );
+
+                await Promise.all(jobs);
+
+                if (is_mounted.current && opened < attempts) {
+                    const reason = last_trade_error.current;
+                    if (stop_batch_for_rate_limit.current) {
+                        setErrorMessage(
+                            `Deriv rate-limited the batch. ${opened} of ${attempts} contracts opened.`
+                        );
+                    } else if (reason) {
+                        setErrorMessage(
+                            `${opened} of ${attempts} contracts opened. Last error: ${reason}`
+                        );
                     } else {
-                        consecutiveFailures += 1;
+                        setErrorMessage(
+                            `Only ${opened} of ${attempts} contracts opened. Check the account and selected market.`
+                        );
                     }
-                    if (is_mounted.current) setBatchProgress({ attempted: i + 1, requested: attempts, opened });
-                    // Never continue blindly after repeated rejections, stale
-                    // quote requests, or uncertain buy acknowledgements.
-                    const reason = last_trade_error.current || '';
-                    if (
-                        stop_batch_for_rate_limit.current ||
-                        consecutiveFailures >= 2 ||
-                        /timed out|not confirmed|no proposal|no valid ask price|invalid contract|not authorized|insufficient/i.test(reason)
-                    ) break;
-                    if (i < attempts - 1) await new Promise<void>(resolve => setTimeout(resolve, 250));
-                }
-                if (is_mounted.current && opened < attempts && !last_trade_error.current) {
-                    setErrorMessage(`Only ${opened} of ${attempts} contracts opened. Check the account and selected market.`);
-                }
-                if (stop_batch_for_rate_limit.current && is_mounted.current) {
-                    setErrorMessage(`Deriv rate-limited the batch. ${opened} of ${attempts} contracts opened. Wait before trying another batch.`);
                 }
                 return opened;
             } finally {
