@@ -291,9 +291,15 @@ const useManualTrade = () => {
                 CONNECT_TIMEOUT_MS,
                 'timed out switching account'
             ).catch(() => false);
-            return switched
-                ? 'Reconnected to the account in the header. Press again to trade on it.'
-                : 'The connection is on a different account than the header shows.';
+            if (!switched) {
+                return 'The connection is on a different account than the header shows.';
+            }
+            // A successful switch already created and authorized the new OTP
+            // socket. Continue with the same click instead of forcing the user
+            // to press the trade button a second time.
+            if (!api_base.api || !api_base.is_authorized || api_base.account_id !== selected_account_id) {
+                return 'The account reconnected, but the trading connection is not ready yet.';
+            }
         }
 
         return null;
