@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import usePublicMarketFeed from '@/hooks/usePublicMarketFeed';
 import { useStore } from '@/hooks/useStore';
+import { run_panel as RUN_PANEL_TABS } from '@/constants/run-panel';
 import { TActiveSymbol, TTick } from '@/utils/market-data/public-market-feed';
 import { useTranslations } from '@deriv-com/translations';
 import useManualTrade from './use-manual-trade';
@@ -132,7 +133,7 @@ const NumberField = ({
 
 const BulkTraderPage = observer(() => {
     const { feed, isConnected } = usePublicMarketFeed();
-    const { oauth_session, client } = useStore() ?? {};
+    const { oauth_session, client, run_panel } = useStore() ?? {};
     const { localize } = useTranslations();
     const trade = useManualTrade();
 
@@ -288,15 +289,27 @@ const BulkTraderPage = observer(() => {
     const placeSide = async (contract_type: string) => {
         const requested = trades_per_click;
         setLastBatch(null);
+        // Give immediate visible feedback: show Transactions before the
+        // authenticated buy starts, exactly like Manual Trader.
+        run_panel?.setActiveTabIndex(RUN_PANEL_TABS.TRANSACTIONS);
+        run_panel?.toggleDrawer(true);
         const opened = await trade.placeTrades(
             {
                 contract_type,
                 symbol: selected_symbol,
                 stake,
                 duration: duration_ticks,
+                direct_buy: true,
                 ...(config.barrier ? { barrier } : {}),
             },
-            requested
+            requested,
+            () => {
+                // Contract IDs are already emitted into the shared transaction
+                // stream by useManualTrade; this callback exists only to make
+                // the successful purchase visible immediately.
+                run_panel?.setActiveTabIndex(RUN_PANEL_TABS.TRANSACTIONS);
+                run_panel?.toggleDrawer(true);
+            }
         );
         const labels: Record<string, string> = {
             DIGITEVEN: 'EVEN', DIGITODD: 'ODD',
