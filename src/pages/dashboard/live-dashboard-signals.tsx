@@ -22,6 +22,7 @@ const LiveDashboardSignals = observer(() => {
     const { signals, progress, status, isConnected } = useDashboardSignals(active);
 
     const [expanded, setExpanded] = useState<string | null>(null);
+    const [isPhone, setIsPhone] = useState(() => window.matchMedia('(max-width: 768px)').matches);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const busy = useRef(false);
@@ -34,11 +35,21 @@ const LiveDashboardSignals = observer(() => {
         };
     }, []);
 
+    useEffect(() => {
+        const media = window.matchMedia('(max-width: 768px)');
+        const update = () => setIsPhone(media.matches);
+        update();
+        media.addEventListener?.('change', update);
+        return () => media.removeEventListener?.('change', update);
+    }, []);
+
     const accountId = () =>
         oauth_session.is_authenticated ? oauth_session.account_id : client.loginid;
     const isDemo = () =>
         oauth_session.is_authenticated ? oauth_session.account_type === 'demo' : !!client.is_virtual;
     const currency = oauth_session.is_authenticated ? oauth_session.currency : client.currency;
+    const maxVisibleSignals = isPhone ? 5 : 10;
+    const visibleSignals = signals.slice(0, maxVisibleSignals);
 
     const loadSignal = async (requested: TDashboardSignal) => {
         if (busy.current || run_panel.is_stop_button_visible) return;
@@ -222,7 +233,7 @@ const LiveDashboardSignals = observer(() => {
                 </h2>
 
                 <span className='mw-dashboard-signals__count'>
-                    {signals.length} {signals.length === 1 ? localize('Live Market') : localize('Live Markets')}
+                    {visibleSignals.length} {visibleSignals.length === 1 ? localize('Live Market') : localize('Live Markets')}
                 </span>
             </div>
 
@@ -233,11 +244,11 @@ const LiveDashboardSignals = observer(() => {
                       ? localize('Connecting to market feed…')
                       : status === 'error'
                         ? localize('Market data unavailable. Reconnect or revisit Dashboard to retry.')
-                        : localize('Live markets: {{count}}', { count: signals.length })}
+                        : localize('Live markets: {{count}}', { count: visibleSignals.length })}
             </p>
 
             <div className='mw-dashboard-signals__grid'>
-                {signals.map((signal, index) => {
+                {visibleSignals.map((signal, index) => {
                     const key = signal.symbol + signal.side;
                     const is_expanded = expanded === key;
                     return (
