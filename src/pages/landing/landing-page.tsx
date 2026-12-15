@@ -2,15 +2,14 @@ import AnimatedBackground from './components/animated-background';
 import FeaturesSection from './components/features-section';
 import HeroSection from './components/hero-section';
 import HighlightBadges from './components/highlight-badges';
-import LandingFooter from './components/landing-footer';
 import LandingNav from './components/landing-nav';
 import LiveMarkets from './components/live-markets';
 import './landing-page.scss';
 
 // The order is the approved sketch's, top to bottom: header, hero (logo,
 // pill, headline, supporting line, call to action, feature checks), the
-// horizontally scrolling cards, the four highlights, the live market panel,
-// then the brand footer. One composition for every screen - each section
+// horizontally scrolling cards, the four highlights, then the live market panel.
+// One composition for every screen - each section
 // lays itself out for the width it is given rather than there being a phone
 // page and a desktop page.
 type TLandingPageProps = {
@@ -31,7 +30,6 @@ const LandingPage = ({ is_revealed = true }: TLandingPageProps) => {
                 <HighlightBadges />
                 <LiveMarkets />
             </main>
-            <LandingFooter />
         </div>
     );
 };
