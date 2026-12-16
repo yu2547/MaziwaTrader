@@ -1,4 +1,5 @@
 import { ComponentType, useEffect, useState } from 'react';
+import './live-chart-theme.scss';
 
 /**
  * Deriv's own market artwork, drawn beside each symbol and each category in the
