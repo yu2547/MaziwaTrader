@@ -1,0 +1,198 @@
+// Real-market visual treatment for the Manual Trader chart. The chart keeps
+// using the same live tick stream and contract markers; this file only changes
+// how that data is presented across Accumulators, Rise/Fall, Even/Odd,
+// Over/Under, Matches/Differs and the other Manual Trader tickets.
+.mw-dt {
+    .mw-dt__stage-chart {
+        background: #f7f8fa;
+    }
+
+    .mw-dt__chart {
+        --mw-dt-line: #252b34;
+
+        position: relative;
+        overflow: hidden;
+        color: var(--mw-dt-line);
+        background:
+            linear-gradient(180deg, rgb(255 255 255 / 88%), rgb(246 248 251 / 98%)),
+            #f7f8fa;
+        box-shadow: inset 0 0 0 1px rgb(34 48 67 / 8%);
+    }
+
+    .mw-dt__chart-svg {
+        display: block;
+        background: transparent;
+    }
+
+    .mw-dt__chart-grid {
+        stroke: rgb(30 42 58 / 9%);
+        stroke-width: 1;
+        shape-rendering: crispEdges;
+    }
+
+    .mw-dt__chart-axis {
+        fill: #6b7480;
+        font-size: 1rem;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .mw-dt__chart-line {
+        fill: none;
+        stroke: #252b34;
+        stroke-width: 1.55;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        vector-effect: non-scaling-stroke;
+    }
+
+    .mw-dt__chart-area {
+        color: #687582;
+        stroke: none;
+    }
+
+    .mw-dt__chart-now,
+    .mw-dt__chart-band-spot {
+        stroke: rgb(37 43 52 / 62%);
+        stroke-width: 1;
+        stroke-dasharray: 4 4;
+    }
+
+    .mw-dt__chart-dot-ring {
+        fill: #f7f8fa;
+        stroke: #20252d;
+        stroke-width: 1.4;
+    }
+
+    .mw-dt__chart-dot {
+        fill: #20252d;
+    }
+
+    .mw-dt__chart-badge {
+        fill: #15191f;
+    }
+
+    .mw-dt__chart-badge--down {
+        fill: #df4c69;
+    }
+
+    .mw-dt__chart-badge-text {
+        fill: #fff;
+        font-size: 1.1rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .mw-dt__chart-band-fill {
+        fill: rgb(0 166 138 / 9%);
+    }
+
+    .mw-dt__chart-barrier,
+    .mw-dt__chart-band--live .mw-dt__chart-barrier {
+        stroke: #00a68a;
+        stroke-width: 1;
+        stroke-dasharray: 5 4;
+    }
+
+    .mw-dt__chart-barrier-head,
+    .mw-dt__chart-band--live .mw-dt__chart-barrier-head {
+        fill: #00a68a;
+    }
+
+    .mw-dt__chart-barrier-label,
+    .mw-dt__chart-profit {
+        fill: #008f78;
+        font-weight: 700;
+    }
+
+    .mw-dt__chart-profit--down {
+        fill: #df4c69;
+    }
+
+    .mw-dt__chart-entry-line {
+        stroke: #2577de;
+        stroke-dasharray: 4 4;
+    }
+
+    .mw-dt__chart-entry-pin,
+    .mw-dt__chart-entry-spot {
+        fill: #2577de;
+    }
+
+    .mw-dt__chart-entry-eye {
+        fill: #fff;
+    }
+
+    .mw-dt__chart-past-line,
+    .mw-dt__chart-past-barrier {
+        stroke: #df4c69;
+    }
+
+    .mw-dt__chart-past-fill {
+        fill: rgb(223 76 105 / 8%);
+    }
+
+    .mw-dt__chart-past-cloth,
+    .mw-dt__chart-past-spot {
+        fill: #df4c69;
+    }
+
+    .mw-dt__chart-past-check {
+        fill: #fff;
+    }
+
+    .mw-dt__chart-kind,
+    .mw-dt__chart-tools button,
+    .mw-dt__chart-zoom button {
+        border: 1px solid rgb(60 74 94 / 18%);
+        background: rgb(255 255 255 / 88%);
+        color: #323a45;
+        box-shadow: 0 2px 9px rgb(24 37 54 / 8%);
+        backdrop-filter: blur(8px);
+    }
+
+    .mw-dt__chart-kind:hover,
+    .mw-dt__chart-tools button:hover:not(:disabled),
+    .mw-dt__chart-zoom button:hover:not(:disabled) {
+        border-color: #00a68a;
+        color: #008f78;
+    }
+
+    .mw-dt__chart-waiting {
+        color: #6b7480;
+    }
+}
+
+.theme--dark .mw-dt {
+    .mw-dt__stage-chart,
+    .mw-dt__chart {
+        background:
+            linear-gradient(180deg, rgb(255 255 255 / 90%), rgb(246 248 251 / 98%)),
+            #f7f8fa;
+    }
+
+    .mw-dt__chart {
+        --mw-dt-line: #252b34;
+    }
+
+    .mw-dt__chart-dot-ring {
+        fill: #f7f8fa;
+    }
+}
+
+@media (width <= 768px) {
+    .mw-dt {
+        .mw-dt__chart {
+            min-height: 25rem;
+        }
+
+        .mw-dt__chart-axis {
+            font-size: 0.9rem;
+        }
+
+        .mw-dt__chart-kind,
+        .mw-dt__chart-tools button,
+        .mw-dt__chart-zoom button {
+            background: rgb(255 255 255 / 94%);
+        }
+    }
+}
