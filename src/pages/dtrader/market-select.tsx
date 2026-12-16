@@ -5,23 +5,6 @@ import { useTranslations } from '@deriv-com/translations';
 import { ChevronDownIcon, CloseIcon, TrendIcon } from './icons';
 import { CategoryIcon, ChevronIcon, SearchIcon, StarIcon, SymbolIcon } from './market-icon';
 
-/**
- * The market chip and its list.
- *
- * Two shapes, as Deriv has them. On a desktop a dropdown with the categories
- * down the left and a starred, grouped list on the right. On a phone the whole
- * screen, with each market opening onto its own groups - and Derived opening
- * first onto Baskets and Synthetics, because that is a level Deriv's data
- * actually has (`subgroup`) and its phone list shows.
- *
- * The public feed answers active_symbols in codes only - no display names come
- * back with it (confirmed live: the response carries market, submarket,
- * subgroup, underlying_symbol and underlying_symbol_name, and nothing else) -
- * so the wording below is ours, written the way Deriv writes it. Anything not
- * listed is title-cased from its code, which means a market added later still
- * appears, spelled sensibly, without a code change.
- */
-
 const MARKET_NAMES: Record<string, string> = {
     basket_index: 'Baskets',
     commodities: 'Commodities',
@@ -31,16 +14,11 @@ const MARKET_NAMES: Record<string, string> = {
     synthetic_index: 'Derived',
 };
 
-const SUBGROUP_NAMES: Record<string, string> = {
-    baskets: 'Baskets',
-    synthetics: 'Synthetics',
-};
-
 const SUBMARKET_NAMES: Record<string, string> = {
     americas_OTC: 'Americas',
     asia_oceania_OTC: 'Asia/Oceania',
     commodity_basket: 'Commodity Basket',
-    crash_index: 'Crash/Boom',
+    crash_index: 'Crash/Boom Indices',
     energy: 'Energy',
     europe_OTC: 'Europe',
     forex_basket: 'Forex Basket',
@@ -51,15 +29,30 @@ const SUBMARKET_NAMES: Record<string, string> = {
     non_stable_coin: 'Cryptocurrencies',
     random_daily: 'Daily Reset Indices',
     random_index: 'Continuous Indices',
-    range_index: 'Range Index',
+    range_index: 'Range Break Indices',
     step_index: 'Step Indices',
 };
 
-const FAVOURITES_KEY = 'mw_dtrader_favourites';
-const FAVOURITES = '__favourites';
+const VOLATILITY_ORDER = [
+    '1HZ10V',
+    '1HZ15V',
+    '1HZ25V',
+    '1HZ30V',
+    '1HZ50V',
+    '1HZ75V',
+    '1HZ90V',
+    '1HZ100V',
+    'R_10',
+    'R_25',
+    'R_50',
+    'R_75',
+    'R_100',
+] as const;
 
-// The width below which the list takes the whole screen. Matches the layout
-// breakpoint in dtrader.scss, where the page itself goes to one column.
+const VOLATILITY_RANK = new Map<string, number>(VOLATILITY_ORDER.map((symbol, index) => [symbol, index]));
+const VOLATILITY = '__volatility';
+const FAVOURITES = '__favourites';
+const FAVOURITES_KEY = 'mw_dtrader_favourites';
 const NARROW = '(max-width: 1099px)';
 
 const titleCase = (code: string) =>
@@ -69,30 +62,41 @@ const titleCase = (code: string) =>
         .join(' ');
 
 export const marketName = (code: string) => MARKET_NAMES[code] ?? titleCase(code);
-const subgroupName = (code: string) => SUBGROUP_NAMES[code] ?? titleCase(code);
 const submarketName = (code: string) => SUBMARKET_NAMES[code] ?? titleCase(code);
+const isVolatility = (item: TActiveSymbol) => /^(?:1HZ\d+V|R_\d+)$/.test(item.underlying_symbol);
+
+const sortSymbols = (items: TActiveSymbol[]) =>
+    [...items].sort((a, b) => {
+        const a_rank = VOLATILITY_RANK.get(a.underlying_symbol);
+        const b_rank = VOLATILITY_RANK.get(b.underlying_symbol);
+        if (a_rank !== undefined || b_rank !== undefined) {
+            if (a_rank === undefined) return 1;
+            if (b_rank === undefined) return -1;
+            return a_rank - b_rank;
+        }
+        return a.underlying_symbol_name.localeCompare(b.underlying_symbol_name);
+    });
 
 const readFavourites = (): string[] => {
     try {
-        const raw = localStorage.getItem(FAVOURITES_KEY);
-        const parsed = raw ? JSON.parse(raw) : [];
+        const parsed = JSON.parse(localStorage.getItem(FAVOURITES_KEY) || '[]');
         return Array.isArray(parsed) ? parsed : [];
     } catch {
-        // A browser that refuses storage just has no favourites.
         return [];
     }
 };
 
-/** Which shape to draw, kept live so a rotated phone gets the right one. */
 const useIsNarrow = () => {
-    const [is_narrow, setIsNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia(NARROW).matches);
+    const [is_narrow, setIsNarrow] = useState(() =>
+        typeof window !== 'undefined' && window.matchMedia(NARROW).matches
+    );
 
     useEffect(() => {
-        const query = window.matchMedia(NARROW);
-        const onChange = (event: MediaQueryListEvent) => setIsNarrow(event.matches);
-        setIsNarrow(query.matches);
-        query.addEventListener('change', onChange);
-        return () => query.removeEventListener('change', onChange);
+        const media = window.matchMedia(NARROW);
+        const update = (event: MediaQueryListEvent) => setIsNarrow(event.matches);
+        setIsNarrow(media.matches);
+        media.addEventListener('change', update);
+        return () => media.removeEventListener('change', update);
     }, []);
 
     return is_narrow;
@@ -107,89 +111,92 @@ type TMarketSelectProps = {
     symbols: TActiveSymbol[];
 };
 
+type TGroup = [string, TActiveSymbol[]];
+
 const MarketSelect = ({ change, decimals, onChange, price, symbol, symbols }: TMarketSelectProps) => {
     const { localize } = useTranslations();
     const is_narrow = useIsNarrow();
+    const root = useRef<HTMLDivElement>(null);
     const [is_open, setIsOpen] = useState(false);
     const [search, setSearch] = useState('');
-    const [market, setMarket] = useState<string>('');
-    const [open_groups, setOpenGroups] = useState<string[]>([FAVOURITES]);
+    const [category, setCategory] = useState(VOLATILITY);
+    const [open_groups, setOpenGroups] = useState<string[]>([FAVOURITES, VOLATILITY]);
     const [favourites, setFavourites] = useState<string[]>(readFavourites);
-    const root = useRef<HTMLDivElement>(null);
 
     const active = symbols.find(item => item.underlying_symbol === symbol);
+    const volatility = useMemo(() => sortSymbols(symbols.filter(isVolatility)), [symbols]);
+    const markets = useMemo(
+        () =>
+            [...new Set(symbols.map(item => item.market))].sort((a, b) =>
+                marketName(a).localeCompare(marketName(b))
+            ),
+        [symbols]
+    );
 
-    // Closing on an outside click rather than on blur: the list holds a search
-    // box and star buttons, and blur would close it the moment either took
-    // focus. The phone sheet covers the screen and closes on its own scrim, so
-    // this is only for the dropdown.
-    useEffect(() => {
-        if (!is_open) return undefined;
-        const onPointerDown = (event: MouseEvent) => {
-            if (is_narrow) return;
-            if (!root.current?.contains(event.target as Node)) setIsOpen(false);
-        };
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') setIsOpen(false);
-        };
-        document.addEventListener('mousedown', onPointerDown);
-        document.addEventListener('keydown', onKeyDown);
-        return () => {
-            document.removeEventListener('mousedown', onPointerDown);
-            document.removeEventListener('keydown', onKeyDown);
-        };
-    }, [is_narrow, is_open]);
-
-    const markets = useMemo(() => {
-        const seen = new Map<string, number>();
-        symbols.forEach(item => seen.set(item.market, (seen.get(item.market) ?? 0) + 1));
-        return [...seen.keys()].sort((a, b) => marketName(a).localeCompare(marketName(b)));
-    }, [symbols]);
-
-    useEffect(() => {
-        if (!market && active) setMarket(active.market);
-    }, [active, market]);
-
-    // The market being traded is already open on a phone, along with the
-    // sub-group it belongs to, so the list opens showing where you are rather
-    // than a column of closed headings.
     useEffect(() => {
         if (!active) return;
+        setCategory(isVolatility(active) ? VOLATILITY : active.market);
         setOpenGroups(current => {
-            const wanted = [active.market, `${active.market}/${active.subgroup}`];
-            const missing = wanted.filter(key => !current.includes(key));
-            return missing.length ? [...current, ...missing] : current;
+            const wanted = isVolatility(active) ? VOLATILITY : active.market;
+            return current.includes(wanted) ? current : [...current, wanted];
         });
     }, [active]);
 
+    useEffect(() => {
+        if (!is_open) return undefined;
+        const close = (event: MouseEvent) => {
+            if (!is_narrow && !root.current?.contains(event.target as Node)) setIsOpen(false);
+        };
+        const escape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setIsOpen(false);
+        };
+        document.addEventListener('mousedown', close);
+        document.addEventListener('keydown', escape);
+        return () => {
+            document.removeEventListener('mousedown', close);
+            document.removeEventListener('keydown', escape);
+        };
+    }, [is_narrow, is_open]);
+
     const query = search.trim().toLowerCase();
 
-    /** The submarket groups of a set of symbols, in name order. */
-    const groupsOf = (items: TActiveSymbol[]) => {
-        const groups = new Map<string, TActiveSymbol[]>();
-        items.forEach(item => {
-            const key = submarketName(item.submarket);
-            groups.set(key, [...(groups.get(key) ?? []), item]);
+    const groupItems = (items: TActiveSymbol[], volatility_only = false): TGroup[] => {
+        if (volatility_only) {
+            const fast = sortSymbols(items.filter(item => item.underlying_symbol.startsWith('1HZ')));
+            const standard = sortSymbols(items.filter(item => item.underlying_symbol.startsWith('R_')));
+            return [
+                ['Volatility (1s) Indices', fast],
+                ['Volatility Indices', standard],
+            ].filter((entry): entry is TGroup => entry[1].length > 0);
+        }
+
+        const grouped = new Map<string, TActiveSymbol[]>();
+        sortSymbols(items).forEach(item => {
+            const label = submarketName(item.submarket);
+            grouped.set(label, [...(grouped.get(label) || []), item]);
         });
-        return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+        return [...grouped.entries()].sort((a, b) => a[0].localeCompare(b[0]));
     };
 
-    /** The sub-groups of one market - Derived has them, the rest do not. */
-    const subgroupsOf = (items: TActiveSymbol[]) => {
-        const seen = new Map<string, TActiveSymbol[]>();
-        items.forEach(item => seen.set(item.subgroup, [...(seen.get(item.subgroup) ?? []), item]));
-        const real = [...seen.entries()].filter(([code]) => code && code !== 'none');
-        return real.sort((a, b) => subgroupName(a[0]).localeCompare(subgroupName(b[0])));
-    };
+    const filtered = useMemo(() => {
+        if (query) {
+            return sortSymbols(
+                symbols.filter(item =>
+                    `${item.underlying_symbol_name} ${item.underlying_symbol}`.toLowerCase().includes(query)
+                )
+            );
+        }
+        if (category === FAVOURITES) {
+            return sortSymbols(symbols.filter(item => favourites.includes(item.underlying_symbol)));
+        }
+        if (category === VOLATILITY) return volatility;
+        return sortSymbols(symbols.filter(item => item.market === category));
+    }, [category, favourites, query, symbols, volatility]);
 
-    const shown = useMemo(() => {
-        const matches = symbols.filter(item => {
-            if (query) return item.underlying_symbol_name.toLowerCase().includes(query);
-            if (market === FAVOURITES) return favourites.includes(item.underlying_symbol);
-            return item.market === market;
-        });
-        return groupsOf(matches);
-    }, [favourites, market, query, symbols]);
+    const shown = useMemo(
+        () => groupItems(filtered, !query && category === VOLATILITY),
+        [category, filtered, query]
+    );
 
     const toggleFavourite = (underlying_symbol: string) => {
         setFavourites(current => {
@@ -199,14 +206,11 @@ const MarketSelect = ({ change, decimals, onChange, price, symbol, symbols }: TM
             try {
                 localStorage.setItem(FAVOURITES_KEY, JSON.stringify(next));
             } catch {
-                // Not being able to remember them is not a reason to refuse the click.
+                // Storage is optional; the current session still keeps the change.
             }
             return next;
         });
     };
-
-    const toggleGroup = (code: string) =>
-        setOpenGroups(current => (current.includes(code) ? current.filter(item => item !== code) : [...current, code]));
 
     const pick = (underlying_symbol: string) => {
         onChange(underlying_symbol);
@@ -222,7 +226,9 @@ const MarketSelect = ({ change, decimals, onChange, price, symbol, symbols }: TM
             <button type='button' className='mw-dt__markets-pick' onClick={() => pick(item.underlying_symbol)}>
                 <SymbolIcon symbol={item.underlying_symbol} />
                 <span className='mw-dt__markets-name'>{item.underlying_symbol_name}</span>
-                {item.exchange_is_open === 0 && <span className='mw-dt__markets-closed'>{localize('Closed')}</span>}
+                {item.exchange_is_open === 0 && (
+                    <span className='mw-dt__markets-closed'>{localize('Closed')}</span>
+                )}
             </button>
             <button
                 type='button'
@@ -242,22 +248,38 @@ const MarketSelect = ({ change, decimals, onChange, price, symbol, symbols }: TM
             <input
                 type='search'
                 className='mw-dt__markets-search'
-                placeholder={localize('Search...')}
+                placeholder={localize('Search markets...')}
                 value={search}
                 onChange={event => setSearch(event.target.value)}
             />
         </div>
     );
 
-    /** One heading that opens and closes, with Deriv's artwork for it. */
-    const heading = (code: string, label: string, icon_code: string, is_sub = false) => (
+    const groups = (entries: TGroup[]) => (
+        <>
+            {entries.length === 0 && <p className='mw-dt__markets-empty'>{localize('No markets.')}</p>}
+            {entries.map(([label, items]) => (
+                <section key={label}>
+                    <h4>{label}</h4>
+                    {items.map(row)}
+                </section>
+            ))}
+        </>
+    );
+
+    const toggleGroup = (code: string) =>
+        setOpenGroups(current =>
+            current.includes(code) ? current.filter(item => item !== code) : [...current, code]
+        );
+
+    const heading = (code: string, label: string, icon_code: string) => (
         <button
             type='button'
-            className={`mw-dt__markets-group${is_sub ? ' mw-dt__markets-group--sub' : ''}`}
+            className='mw-dt__markets-group'
             aria-expanded={open_groups.includes(code)}
             onClick={() => toggleGroup(code)}
         >
-            {!is_sub && <CategoryIcon code={icon_code} />}
+            <CategoryIcon code={icon_code} />
             <span className='mw-dt__markets-group-label'>{label}</span>
             <ChevronIcon is_open={open_groups.includes(code)} />
         </button>
@@ -274,10 +296,7 @@ const MarketSelect = ({ change, decimals, onChange, price, symbol, symbols }: TM
                 <SymbolIcon symbol={symbol} />
             </span>
             <span className='mw-dt__market-text'>
-                <b>{active?.underlying_symbol_name ?? symbol}</b>
-                {/* Price, then the move since the tick before it and what that
-                    is as a percentage - the way Deriv writes it. Only the
-                    triangle carries the direction's colour, as it does there. */}
+                <b>{active?.underlying_symbol_name || symbol}</b>
                 <i>
                     {price === null ? '--' : price.toFixed(decimals)}
                     {change !== null && price !== null && (
@@ -296,9 +315,13 @@ const MarketSelect = ({ change, decimals, onChange, price, symbol, symbols }: TM
         </button>
     );
 
-    // The phone list: the whole screen, every market a heading that opens onto
-    // its own groups. A search covers every market at once, so while there is
-    // something typed the headings give way to the matches.
+    const phoneSection = (code: string, label: string, icon_code: string, items: TActiveSymbol[]) => (
+        <section key={code}>
+            {heading(code, label, icon_code)}
+            {open_groups.includes(code) && groups(groupItems(items, code === VOLATILITY))}
+        </section>
+    );
+
     const sheet = (
         <div className='mw-dt__sheet'>
             <button
@@ -320,76 +343,33 @@ const MarketSelect = ({ change, decimals, onChange, price, symbol, symbols }: TM
                         <CloseIcon className='mw-dt__close-icon' />
                     </button>
                 </header>
-
                 <div className='mw-dt__markets-list'>
                     {searchBox}
-
                     <div className='mw-dt__markets-scroll'>
                         {query ? (
-                            <>
-                                {shown.length === 0 && (
-                                    <p className='mw-dt__markets-empty'>{localize('No markets.')}</p>
-                                )}
-                                {shown.map(([group, items]) => (
-                                    <section key={group}>
-                                        <h4>{group}</h4>
-                                        {items.map(row)}
-                                    </section>
-                                ))}
-                            </>
+                            groups(groupItems(filtered))
                         ) : (
                             <>
-                                <section>
-                                    {heading(FAVOURITES, localize('Favorites'), FAVOURITES)}
-                                    {open_groups.includes(FAVOURITES) &&
-                                        (favourites.length ? (
-                                            symbols.filter(item => favourites.includes(item.underlying_symbol)).map(row)
-                                        ) : (
-                                            <p className='mw-dt__markets-empty'>
-                                                {localize('There are no favorites yet.')}
-                                            </p>
-                                        ))}
-                                </section>
-
-                                {markets.map(code => {
-                                    const items = symbols.filter(item => item.market === code);
-                                    const subgroups = subgroupsOf(items);
-                                    const is_market_open = open_groups.includes(code);
-                                    return (
-                                        <section key={code}>
-                                            {heading(code, marketName(code), code)}
-                                            {is_market_open &&
-                                                (subgroups.length ? (
-                                                    // Derived: Baskets and Synthetics before the
-                                                    // groups themselves, as Deriv's own list has it.
-                                                    subgroups.map(([subgroup, subgroup_items]) => {
-                                                        const key = `${code}/${subgroup}`;
-                                                        return (
-                                                            <div key={key} className='mw-dt__markets-subgroup'>
-                                                                {heading(key, subgroupName(subgroup), subgroup, true)}
-                                                                {open_groups.includes(key) &&
-                                                                    groupsOf(subgroup_items).map(([group, rows]) => (
-                                                                        <div key={group}>
-                                                                            <h4>{group}</h4>
-                                                                            {rows.map(row)}
-                                                                        </div>
-                                                                    ))}
-                                                            </div>
-                                                        );
-                                                    })
-                                                ) : (
-                                                    <>
-                                                        {groupsOf(items).map(([group, rows]) => (
-                                                            <div key={group}>
-                                                                <h4>{group}</h4>
-                                                                {rows.map(row)}
-                                                            </div>
-                                                        ))}
-                                                    </>
-                                                ))}
-                                        </section>
-                                    );
-                                })}
+                                {phoneSection(
+                                    FAVOURITES,
+                                    localize('Favorites'),
+                                    FAVOURITES,
+                                    symbols.filter(item => favourites.includes(item.underlying_symbol))
+                                )}
+                                {phoneSection(
+                                    VOLATILITY,
+                                    localize('Volatility Indices'),
+                                    'synthetic_index',
+                                    volatility
+                                )}
+                                {markets.map(code =>
+                                    phoneSection(
+                                        code,
+                                        marketName(code),
+                                        code,
+                                        symbols.filter(item => item.market === code)
+                                    )
+                                )}
                             </>
                         )}
                     </div>
@@ -398,44 +378,41 @@ const MarketSelect = ({ change, decimals, onChange, price, symbol, symbols }: TM
         </div>
     );
 
-    // The desktop list: categories down the left, the market's own groups on
-    // the right.
     const dropdown = (
         <div className='mw-dt__markets' role='dialog' aria-label={localize('Markets')}>
             <div className='mw-dt__markets-side'>
                 <h3>{localize('Markets')}</h3>
                 <button
                     type='button'
-                    className={`mw-dt__markets-cat${market === FAVOURITES ? ' mw-dt__markets-cat--on' : ''}`}
-                    onClick={() => setMarket(FAVOURITES)}
+                    className={`mw-dt__markets-cat${category === FAVOURITES ? ' mw-dt__markets-cat--on' : ''}`}
+                    onClick={() => setCategory(FAVOURITES)}
                 >
                     <CategoryIcon code={FAVOURITES} />
                     {localize('Favorites')}
+                </button>
+                <button
+                    type='button'
+                    className={`mw-dt__markets-cat${category === VOLATILITY ? ' mw-dt__markets-cat--on' : ''}`}
+                    onClick={() => setCategory(VOLATILITY)}
+                >
+                    <CategoryIcon code='synthetic_index' />
+                    {localize('Volatility Indices')}
                 </button>
                 {markets.map(code => (
                     <button
                         key={code}
                         type='button'
-                        className={`mw-dt__markets-cat${market === code ? ' mw-dt__markets-cat--on' : ''}`}
-                        onClick={() => setMarket(code)}
+                        className={`mw-dt__markets-cat${category === code ? ' mw-dt__markets-cat--on' : ''}`}
+                        onClick={() => setCategory(code)}
                     >
                         <CategoryIcon code={code} />
                         {marketName(code)}
                     </button>
                 ))}
             </div>
-
             <div className='mw-dt__markets-list'>
                 {searchBox}
-                <div className='mw-dt__markets-scroll'>
-                    {shown.length === 0 && <p className='mw-dt__markets-empty'>{localize('No markets.')}</p>}
-                    {shown.map(([group, items]) => (
-                        <section key={group}>
-                            <h4>{group}</h4>
-                            {items.map(row)}
-                        </section>
-                    ))}
-                </div>
+                <div className='mw-dt__markets-scroll'>{groups(shown)}</div>
             </div>
         </div>
     );
