@@ -5,7 +5,7 @@
     overflow: hidden;
     pointer-events: none;
     mix-blend-mode: screen;
-    opacity: 0.64;
+    opacity: 0.52;
     animation: mw-cosmos-drift 28s ease-in-out infinite alternate;
     will-change: transform;
 
@@ -16,8 +16,8 @@
         border-radius: 50%;
         background: radial-gradient(
             ellipse at 50% 24%,
-            rgb(65 128 230 / 12%) 0%,
-            rgb(34 83 170 / 6%) 36%,
+            rgb(65 128 230 / 8%) 0%,
+            rgb(34 83 170 / 4%) 36%,
             transparent 72%
         );
         filter: blur(18px);
@@ -30,10 +30,10 @@
         top: 4%;
         width: 94%;
         height: 27%;
-        border-top: 1px solid rgb(124 186 255 / 22%);
+        border-top: 1px solid rgb(124 186 255 / 16%);
         border-radius: 50%;
-        opacity: 0.62;
-        filter: drop-shadow(0 -0.4rem 1.2rem rgb(52 121 230 / 16%));
+        opacity: 0.52;
+        filter: drop-shadow(0 -0.4rem 1.2rem rgb(52 121 230 / 11%));
         transform-origin: 50% 88%;
         animation: mw-cosmos-arc-breathe 18s ease-in-out infinite;
     }
@@ -42,16 +42,16 @@
         position: absolute;
         display: block;
         border-radius: 50%;
-        background: rgb(183 222 255 / 95%);
-        box-shadow: 0 0 0.45rem rgb(63 145 255 / 48%);
+        background: rgb(183 222 255 / 90%);
+        box-shadow: 0 0 0.4rem rgb(63 145 255 / 38%);
         animation-name: mw-cosmos-twinkle;
         animation-timing-function: ease-in-out;
         animation-iteration-count: infinite;
         will-change: transform, opacity;
 
         &--warm {
-            background: rgb(255 220 164 / 92%);
-            box-shadow: 0 0 0.5rem rgb(255 174 78 / 38%);
+            background: rgb(255 220 164 / 86%);
+            box-shadow: 0 0 0.42rem rgb(255 174 78 / 28%);
         }
     }
 
@@ -59,13 +59,13 @@
         position: absolute;
         left: 50%;
         top: 5.5%;
-        width: 0.32rem;
-        height: 0.32rem;
+        width: 0.28rem;
+        height: 0.28rem;
         border-radius: 50%;
-        background: rgb(225 241 255 / 86%);
+        background: rgb(225 241 255 / 76%);
         box-shadow:
-            0 0 0.9rem rgb(132 193 255 / 48%),
-            0 0 2.6rem rgb(65 128 230 / 24%);
+            0 0 0.75rem rgb(132 193 255 / 38%),
+            0 0 2rem rgb(65 128 230 / 18%);
         transform: translateX(-50%);
         animation: mw-cosmos-north-star 5.8s ease-in-out infinite;
 
@@ -76,19 +76,19 @@
             left: 50%;
             top: 50%;
             border-radius: 999px;
-            background: linear-gradient(90deg, transparent, rgb(214 238 255 / 50%), transparent);
+            background: linear-gradient(90deg, transparent, rgb(214 238 255 / 38%), transparent);
             transform: translate(-50%, -50%);
         }
 
         &:before {
-            width: 3.8rem;
+            width: 3.2rem;
             height: 1px;
         }
 
         &:after {
             width: 1px;
-            height: 2.7rem;
-            background: linear-gradient(180deg, transparent, rgb(214 238 255 / 48%), transparent);
+            height: 2.3rem;
+            background: linear-gradient(180deg, transparent, rgb(214 238 255 / 34%), transparent);
         }
     }
 
@@ -97,9 +97,9 @@
         width: 7.5rem;
         height: 1px;
         border-radius: 999px;
-        background: linear-gradient(90deg, transparent, rgb(136 201 255 / 56%));
+        background: linear-gradient(90deg, transparent, rgb(136 201 255 / 45%));
         opacity: 0;
-        filter: drop-shadow(0 0 0.35rem rgb(73 151 255 / 34%));
+        filter: drop-shadow(0 0 0.3rem rgb(73 151 255 / 24%));
         will-change: transform, opacity;
 
         &--left {
@@ -131,12 +131,12 @@
 @keyframes mw-cosmos-haze {
     0%,
     100% {
-        opacity: 0.52;
+        opacity: 0.44;
         transform: scaleX(0.98);
     }
 
     50% {
-        opacity: 0.72;
+        opacity: 0.62;
         transform: scaleX(1.025);
     }
 }
@@ -144,12 +144,12 @@
 @keyframes mw-cosmos-arc-breathe {
     0%,
     100% {
-        opacity: 0.45;
+        opacity: 0.36;
         transform: scaleX(0.995) translateY(0);
     }
 
     50% {
-        opacity: 0.68;
+        opacity: 0.54;
         transform: scaleX(1.008) translateY(-0.22rem);
     }
 }
@@ -158,30 +158,30 @@
     0%,
     100% {
         transform: scale(0.82);
-        filter: brightness(0.78);
+        filter: brightness(0.72);
     }
 
     48% {
-        transform: scale(1.22);
-        filter: brightness(1.16);
+        transform: scale(1.18);
+        filter: brightness(1.04);
     }
 
     70% {
         transform: scale(0.96);
-        filter: brightness(0.9);
+        filter: brightness(0.84);
     }
 }
 
 @keyframes mw-cosmos-north-star {
     0%,
     100% {
-        opacity: 0.42;
+        opacity: 0.34;
         transform: translateX(-50%) scale(0.92);
     }
 
     50% {
-        opacity: 0.7;
-        transform: translateX(-50%) scale(1.08);
+        opacity: 0.56;
+        transform: translateX(-50%) scale(1.06);
     }
 }
 
@@ -194,7 +194,7 @@
     }
 
     74% {
-        opacity: 0.28;
+        opacity: 0.2;
     }
 
     84% {
@@ -212,7 +212,7 @@
     }
 
     78% {
-        opacity: 0.22;
+        opacity: 0.16;
     }
 
     88% {
@@ -223,7 +223,7 @@
 
 @media (width <= 600px) {
     .mw-cosmos {
-        opacity: 0.48;
+        opacity: 0.42;
 
         &__haze {
             inset-inline: -8%;
