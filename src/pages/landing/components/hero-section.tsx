@@ -1,6 +1,7 @@
 import MarketSceneCanvas from '@/components/market-scene/market-scene-canvas';
 import { redirectToLogin, redirectToSignUp } from '@/components/shared';
 import { useTranslations } from '@deriv-com/translations';
+import CosmicLayer from './cosmic-layer';
 import { ArrowRightIcon, CheckCircleIcon } from './feature-icons';
 import RotatingHeadline from './rotating-headline';
 import './hero-section.scss';
@@ -33,6 +34,7 @@ const HeroSection = ({ is_revealed }: THeroSectionProps) => {
                     className='mw-hero__canvas'
                     variant='hero'
                 />
+                <CosmicLayer />
             </div>
 
             <div className='mw-hero__inner mw-landing__shell'>
