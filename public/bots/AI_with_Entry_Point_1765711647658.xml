@@ -758,7 +758,7 @@
                     
                     <value name="TEXT">
                       
-                      <shadow type="text" id="uSe;9P!M+B4j,Gc7rb=c">
+                      <shadow type="text" id="entrypoint_text_shadow_2">
                         
                         <field name="TEXT"/>
                       
@@ -786,7 +786,7 @@
                 
                 <value name="MESSAGE">
                   
-                  <shadow type="text" id="?qFknmS1u0.y0X3RtVe6">
+                  <shadow type="text" id="entrypoint_message_shadow_2">
                     
                     <field name="TEXT">abc</field>
                   
