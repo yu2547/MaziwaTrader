@@ -25,14 +25,14 @@ describe('catalogue execution-only fast path', () => {
         expect(getFastBotPurchaseType(workspace(ids), originalOptions, trade)).toBe('DIGITOVER');
         expect(getFastBotPurchaseType(workspace(ids, [{ type: 'tick_analysis' }]), originalOptions, trade)).toBeNull();
         expect(getFastBotPurchaseType(workspace(ids, [], { getFieldValue: () => 'DIGITUNDER' }), originalOptions, trade)).toBeNull();
-        expect(getFastBotPurchaseType(workspace(ids), originalOptions, { ...trade, duration: 2 })).toBeNull();
+        expect(getFastBotPurchaseType(workspace(ids), originalOptions, { ...trade, duration: 2 })).toBe('DIGITOVER');
     });
     it('does not accelerate another bot or a changed purchase condition', () => {
         expect(getFastBotPurchaseType(workspace(['other', 'before', 'buy']), options, trade)).toBeNull();
         expect(getFastBotPurchaseType(workspace(identifiers[0], [{ type: 'tick_analysis' }]), options, trade)).toBeNull();
-        expect(getFastBotPurchaseType(workspace(identifiers[1], [], { getFieldValue: () => 'DIGITUNDER' }), options, trade)).toBeNull();
-        expect(getFastBotPurchaseType(workspace(identifiers[1]), options, { ...trade, duration: 5 })).toBeNull();
-        expect(getFastBotPurchaseType(workspace(identifiers[1]), { ...options, symbol: 'R_100' }, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(identifiers[2], [], { getFieldValue: () => 'DIGITUNDER' }), options, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(identifiers[2]), options, { ...trade, duration: 5 })).toBeNull();
+        expect(getFastBotPurchaseType(workspace(identifiers[2]), { ...options, symbol: 'R_100' }, trade)).toBeNull();
     });
 
     const printerWorkspace = (purchaseType, extra = [], fields = {}) =>
@@ -140,6 +140,51 @@ describe('catalogue execution-only fast path', () => {
         expect(getFastBotPurchaseType(workspace(identifiers[2]), { ...options, symbol: 'R_75' }, trade)).toBeNull();
         expect(getFastBotPurchaseType(workspace(identifiers[2], [], { getFieldValue: () => 'DIGITUNDER' }), options, trade)).toBeNull();
         expect(getFastBotPurchaseType(workspace(identifiers[2]), options, { ...trade, duration: 5 })).toBeNull();
+    });
+
+    const maziwaWorkspace = (purchaseType, extra = [], fields = {}) =>
+        workspace(identifiers[1], extra, { getFieldValue: () => purchaseType, ...fields });
+    it.each(selectedContracts)('recognises Maziwa Printer AI selected %s / %s without modifying options', (symbol, purchaseType) => {
+        const selected = Object.freeze({ symbol, contractTypes: Object.freeze([purchaseType]) });
+        const parameters = Object.freeze({ ...trade, amount: 2, currency: 'USD' });
+        expect(getFastBotPurchaseType(maziwaWorkspace(purchaseType), selected, parameters)).toBe(purchaseType);
+        expect(parameters).toEqual({ ...trade, amount: 2, currency: 'USD' });
+        expect(selected).toEqual({ symbol, contractTypes: [purchaseType] });
+    });
+    it('preserves Maziwa Printer AI default one-sided Over 1 contract', () => {
+        const parameters = Object.freeze({ ...trade, amount: 2, currency: 'USD', prediction: 1 });
+        const selected = Object.freeze({ symbol: '1HZ75V', contractTypes: Object.freeze(['DIGITOVER']) });
+        expect(getFastBotPurchaseType(maziwaWorkspace('DIGITOVER'), selected, parameters)).toBe('DIGITOVER');
+        expect(parameters).toEqual({ ...trade, amount: 2, currency: 'USD', prediction: 1 });
+    });
+    it('does not modify Maziwa Printer AI duration, stake, barrier, prediction or limit orders', () => {
+        const cases = [
+            ['DIGITUNDER', { ...trade, duration: 5, prediction: 7 }],
+            ['CALL', { ...trade, duration: 3, duration_unit: 'm', barrierOffset: '+0.1' }],
+            ['EXPIRYRANGE', { ...trade, duration: 1, duration_unit: 'h', barrierOffset: '+0.2', secondBarrierOffset: '-0.2' }],
+            ['MULTUP', { basis: 'stake', multiplier: 100, limit_order: Object.freeze({ stop_loss: 1, take_profit: 5 }) }],
+            ['ACCU', { basis: 'stake', growth_rate: 0.02 }],
+            ['DIGITMATCH', { ...trade, basis: 'payout', prediction: 4 }],
+        ];
+        cases.forEach(([purchaseType, params]) => {
+            const parameters = Object.freeze({ ...params, amount: 4, currency: 'USD' });
+            const selected = { symbol: 'R_100', contractTypes: [purchaseType] };
+            expect(getFastBotPurchaseType(maziwaWorkspace(purchaseType), selected, parameters)).toBe(purchaseType);
+            expect(parameters).toEqual({ ...params, amount: 4, currency: 'USD' });
+        });
+    });
+    it('only accelerates Maziwa Printer AI single unconditional purchase', () => {
+        expect(getFastBotPurchaseType(maziwaWorkspace('DIGITUNDER'), options, trade)).toBe('DIGITUNDER');
+        expect(getFastBotPurchaseType(maziwaWorkspace('DIGITUNDER'), { ...options, contractTypes: ['DIGITOVER'] }, trade)).toBeNull();
+        expect(getFastBotPurchaseType(maziwaWorkspace('DIGITOVER'), { ...options, symbol: '' }, trade)).toBeNull();
+        expect(getFastBotPurchaseType(maziwaWorkspace('DIGITOVER'), options, { ...trade, basis: 'invalid' })).toBeNull();
+        expect(getFastBotPurchaseType(maziwaWorkspace('DIGITOVER'), options, undefined)).toBeNull();
+        ['tick_analysis', 'ask_price', 'payout', 'purchase'].forEach(type => {
+            expect(getFastBotPurchaseType(maziwaWorkspace('DIGITOVER', [{ type }]), options, trade)).toBeNull();
+        });
+        expect(getFastBotPurchaseType(maziwaWorkspace('DIGITOVER', [], { disabled: true }), options, trade)).toBeNull();
+        expect(getFastBotPurchaseType(maziwaWorkspace('DIGITOVER', [], { id: 'changed' }), options, trade)).toBeNull();
+        expect(getFastBotPurchaseType(maziwaWorkspace('DIGITOVER', [], { getNextBlock: () => ({ type: 'notify' }) }), options, trade)).toBeNull();
     });
     const dalembertIds = ['da_trade_root', 'da_before', 'da_purchase'];
     const riseFallType = {
