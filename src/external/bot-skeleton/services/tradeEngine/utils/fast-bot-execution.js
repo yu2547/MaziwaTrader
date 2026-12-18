@@ -17,14 +17,15 @@ const catalogue_entries = new Map([
 const enabled = block => block && block.disabled !== true && block.isEnabled?.() !== false;
 
 export const getFastBotPurchaseType = (workspace, options, trade_options) => {
-    if (trade_options?.duration_unit !== 't' || Number(trade_options.duration) !== 1 ||
-        trade_options.basis !== 'stake') return null;
     const blocks = workspace?.getAllBlocks?.() ?? [];
     const roots = blocks.filter(block => block.type === 'trade_definition' && enabled(block));
     const entries = blocks.filter(block => block.type === 'before_purchase' && enabled(block));
     if (roots.length !== 1 || entries.length !== 1) return null;
     const identity = catalogue_entries.get(roots[0].id);
     if (!identity || entries[0].id !== identity[0]) return null;
+    const is_dollar_printer = roots[0].id === 'dp_root';
+    if (!is_dollar_printer && (trade_options?.duration_unit !== 't' || Number(trade_options.duration) !== 1 ||
+        trade_options.basis !== 'stake')) return null;
     const is_dalembert = roots[0].id === 'da_trade_root';
     const symbol = options?.symbol ?? '';
     const buy = entries[0].getInputTargetBlock?.('BEFOREPURCHASE_STACK');
@@ -32,7 +33,17 @@ export const getFastBotPurchaseType = (workspace, options, trade_options) => {
     const purchase_type = buy.getFieldValue?.('PURCHASE_LIST');
     if (!options?.contractTypes?.includes(purchase_type)) return null;
 
-    if (is_dalembert) {
+    if (is_dollar_printer) {
+        // Bot11 has exactly one unconditional buy. Use the market and
+        // contract selected by the existing builder (including longer or
+        // untimed contracts), not a hard-coded symbol, direction or duration.
+        // Leave all trade parameters, market availability, validation and
+        // settlement to the existing engine.
+        if (typeof symbol !== 'string' || !symbol.trim() ||
+            typeof purchase_type !== 'string' || !purchase_type.trim() ||
+            !Array.isArray(options.contractTypes) ||
+            !['stake', 'payout'].includes(trade_options?.basis)) return null;
+    } else if (is_dalembert) {
         // CALL and PUT also represent Higher/Lower. Only the original
         // unconditional Rise/Fall form, on ordinary or 1s Volatility indices,
         // qualifies. Keep barrier-based and edited strategies on the normal path.
