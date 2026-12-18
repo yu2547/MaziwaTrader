@@ -8,7 +8,12 @@ import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { checkBlocksForProposalRequest, doUntilDone, readVirtualHookFromWorkspace } from '../utils/helpers';
 import { expectInitArg } from '../utils/sanitize';
-import { getFastBotPurchaseType, takeFastReadyWatch } from '../utils/fast-bot-execution';
+import {
+    cancelSignalSniperSettlementCheck,
+    getFastBotPurchaseType,
+    getSignalSniperSettlementDelay,
+    takeFastReadyWatch,
+} from '../utils/fast-bot-execution';
 import { canPurchase } from '../utils/run-pacing';
 import VirtualHookRunner from '../utils/virtual-hook-runner';
 import { proposalsReady, start } from './state/actions';
@@ -205,10 +210,12 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
         // These exact catalogue bots have no tick-conditioned entry. Allow
         // their first before-purchase watch to consume an already-ready price
         // rather than waiting for a redundant next tick after settlement.
-        this.fast_bot_purchase_type = getFastBotPurchaseType(
-            typeof window !== 'undefined' ? window.Blockly?.derivWorkspace : undefined,
+        const workspace = typeof window !== 'undefined' ? window.Blockly?.derivWorkspace : undefined;
+        this.fast_bot_purchase_type = getFastBotPurchaseType(workspace, this.options, this.tradeOptions);
+        this.signal_sniper_settlement_delay = getSignalSniperSettlementDelay(
+            workspace,
             this.options,
-            this.tradeOptions
+            this.fast_bot_purchase_type
         );
         this.fast_first_before_watch = Boolean(this.fast_bot_purchase_type && !this.virtual_hook.is_enabled);
         this.makeDirectPurchaseDecision();
@@ -237,6 +244,9 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
                     if (this.fast_bot_purchase_type) {
                         const contract_id = data.transaction.contract_id;
                         if (!this.expectedContractId(contract_id) || this.$scope?.stopped || api_base.is_stopping) return;
+                        // A sell event already provides a faster recovery trigger.
+                        // Do not leave the earlier one-shot SignalSniper read queued.
+                        cancelSignalSniperSettlementCheck(this);
                         clearTimeout(this.transaction_recovery_timeout);
                         this.transaction_recovery_timeout = setTimeout(() => {
                             if (this.expectedContractId(contract_id) && !this.$scope?.stopped && !api_base.is_stopping) {
