@@ -1,4 +1,10 @@
-import { getFastBotPurchaseType, takeFastReadyWatch } from '../../utils/fast-bot-execution';
+import {
+    cancelSignalSniperSettlementCheck,
+    getFastBotPurchaseType,
+    getSignalSniperSettlementDelay,
+    scheduleSignalSniperSettlementCheck,
+    takeFastReadyWatch,
+} from '../../utils/fast-bot-execution';
 
 const identifiers = [
     ['dp_root', 'dp_before', 'dp_buy'],
@@ -262,6 +268,98 @@ describe('catalogue execution-only fast path', () => {
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [{ type: 'purchase', id: 'other-buy' }]), evenOddOptions, trade)).toBeNull();
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [], evenOddType, { getNextBlock: () => ({ type: 'notify' }) }), evenOddOptions, trade)).toBeNull();
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [], evenOddType, { disabled: true }), evenOddOptions, trade)).toBeNull();
+    });
+
+    it.each([
+        ['1HZ100V', 'DIGITEVEN', 1350],
+        ['1HZ75V', 'DIGITODD', 1350],
+        ['R_75', 'DIGITEVEN', 2350],
+        ['R_100', 'DIGITODD', 2350],
+    ])('uses SignalSniper early settlement read on %s / %s', (symbol, purchaseType, expectedDelay) => {
+        const selected = { ...evenOddOptions, symbol };
+        const ws = sniperWorkspace(purchaseType);
+        expect(getSignalSniperSettlementDelay(ws, selected, getFastBotPurchaseType(ws, selected, trade))).toBe(expectedDelay);
+    });
+    it('does not enable early settlement reads for unrelated or conditional strategies', () => {
+        const conditional = sniperWorkspace('DIGITEVEN', [{ type: 'tick_analysis' }]);
+        expect(getSignalSniperSettlementDelay(conditional, evenOddOptions, getFastBotPurchaseType(conditional, evenOddOptions, trade))).toBeNull();
+        expect(getSignalSniperSettlementDelay(workspace(identifiers[0]), evenOddOptions, 'DIGITEVEN')).toBeNull();
+        expect(getSignalSniperSettlementDelay(workspace(identifiers[1]), evenOddOptions, 'DIGITODD')).toBeNull();
+        expect(getSignalSniperSettlementDelay(sniperWorkspace('DIGITEVEN'), { ...evenOddOptions, symbol: 'JD75' }, null)).toBeNull();
+        expect(getSignalSniperSettlementDelay(sniperWorkspace('DIGITEVEN'), evenOddOptions, null)).toBeNull();
+    });
+    describe('SignalSniper settlement recovery timer', () => {
+        const api = () => ({ is_stopping: false, is_authorized: true });
+        const makeEngine = (delay = 1350) => {
+            const instance = {
+                signal_sniper_settlement_delay: delay,
+                contractId: '123',
+                $scope: {},
+                queryOpenContract: jest.fn(),
+            };
+            instance.expectedContractId = id => instance.contractId === id;
+            return instance;
+        };
+        beforeEach(() => { jest.useFakeTimers(); });
+        afterEach(() => { jest.useRealTimers(); });
+        it.each([1350, 2350])('reads an exact still-open contract only once after %s ms', delay => {
+            const instance = makeEngine(delay);
+            scheduleSignalSniperSettlementCheck(instance, api());
+            jest.advanceTimersByTime(delay - 1);
+            expect(instance.queryOpenContract).not.toHaveBeenCalled();
+            jest.advanceTimersByTime(1);
+            expect(instance.queryOpenContract).toHaveBeenCalledTimes(1);
+            expect(instance.queryOpenContract).toHaveBeenLastCalledWith('123');
+            // A read is not an assumed result; the engine still holds the contract.
+            expect(instance.contractId).toBe('123');
+            jest.advanceTimersByTime(6000);
+            expect(instance.queryOpenContract).toHaveBeenCalledTimes(1);
+        });
+        it.each(['settlement', 'sell notification', 'stopped'])('cancels the extra read on %s', () => {
+            const instance = makeEngine();
+            scheduleSignalSniperSettlementCheck(instance, api());
+            cancelSignalSniperSettlementCheck(instance);
+            jest.advanceTimersByTime(6000);
+            expect(instance.queryOpenContract).not.toHaveBeenCalled();
+            expect(instance.signal_sniper_settlement_timer).toBeNull();
+        });
+        it('never reads another contract, a stopped run or unauthorized session', () => {
+            const cases = [
+                instance => { instance.contractId = '456'; },
+                instance => { instance.$scope.stopped = true; },
+                instance => { instance.is_contract_watchdog_cancelled = true; },
+                (instance, session) => { session.is_stopping = true; },
+                (instance, session) => { session.is_authorized = false; },
+            ];
+            cases.forEach(change => {
+                const instance = makeEngine();
+                const session = api();
+                scheduleSignalSniperSettlementCheck(instance, session);
+                change(instance, session);
+                jest.advanceTimersByTime(6000);
+                expect(instance.queryOpenContract).not.toHaveBeenCalled();
+            });
+        });
+        it('does not schedule any additional reads for other bots or virtual contracts', () => {
+            const other = makeEngine(null);
+            const noContract = makeEngine();
+            noContract.contractId = '';
+            scheduleSignalSniperSettlementCheck(other, api());
+            scheduleSignalSniperSettlementCheck(noContract, api());
+            jest.advanceTimersByTime(6000);
+            expect(other.queryOpenContract).not.toHaveBeenCalled();
+            expect(noContract.queryOpenContract).not.toHaveBeenCalled();
+        });
+        it('replacing a pending timer cannot leave two reads queued', () => {
+            const instance = makeEngine();
+            scheduleSignalSniperSettlementCheck(instance, api());
+            jest.advanceTimersByTime(1000);
+            scheduleSignalSniperSettlementCheck(instance, api());
+            jest.advanceTimersByTime(350);
+            expect(instance.queryOpenContract).not.toHaveBeenCalled();
+            jest.advanceTimersByTime(1000);
+            expect(instance.queryOpenContract).toHaveBeenCalledTimes(1);
+        });
     });
     const engine = overrides => ({
         fast_first_before_watch: true,

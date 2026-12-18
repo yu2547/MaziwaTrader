@@ -74,6 +74,46 @@ export const getFastBotPurchaseType = (workspace, options, trade_options) => {
     return purchases.length === 1 && purchases[0] === buy ? purchase_type : null;
 };
 
+
+/**
+ * SignalSniper uses a one-tick, unconditional digit contract. A delayed
+ * all-contracts stream or sell transaction must not hold it for the full
+ * six-second generic watchdog. Allow one direct read near the expected
+ * settlement, then let the existing stream and watchdog handle everything.
+ * The read cannot buy, sell, or assume an outcome.
+ */
+export const getSignalSniperSettlementDelay = (workspace, options, fast_purchase_type) => {
+    if (!['DIGITEVEN', 'DIGITODD'].includes(fast_purchase_type)) return null;
+    const roots = (workspace?.getAllBlocks?.() ?? []).filter(block => block.type === 'trade_definition' && enabled(block));
+    if (roots.length !== 1 || roots[0].id !== 'ss_trade_root') return null;
+    const symbol = options?.symbol ?? '';
+    if (/^1HZ\d+V$/.test(symbol)) return 1350;
+    if (/^R_\d+$/.test(symbol)) return 2350;
+    return null;
+};
+
+export const cancelSignalSniperSettlementCheck = engine => {
+    if (engine.signal_sniper_settlement_timer != null) {
+        clearTimeout(engine.signal_sniper_settlement_timer);
+        engine.signal_sniper_settlement_timer = null;
+    }
+};
+
+export const scheduleSignalSniperSettlementCheck = (engine, api) => {
+    cancelSignalSniperSettlementCheck(engine);
+    const contract_id = engine.contractId;
+    if (!engine.signal_sniper_settlement_delay || !contract_id) return;
+    const can_read = () => engine.expectedContractId(contract_id) &&
+        !engine.$scope?.stopped && !engine.is_contract_watchdog_cancelled &&
+        !api.is_stopping && api.is_authorized;
+    if (!can_read()) return;
+
+    engine.signal_sniper_settlement_timer = setTimeout(() => {
+        engine.signal_sniper_settlement_timer = null;
+        if (can_read()) engine.queryOpenContract(contract_id);
+    }, engine.signal_sniper_settlement_delay);
+};
+
 /** First watch after a new trade cycle only; never spin on an already-ready state. */
 export const takeFastReadyWatch = (engine, before_scope, may_purchase) => {
     if (!engine.fast_first_before_watch) return false;
