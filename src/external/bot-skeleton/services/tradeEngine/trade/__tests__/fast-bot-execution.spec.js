@@ -39,7 +39,7 @@ describe('catalogue execution-only fast path', () => {
         workspace(identifiers[0], extra, { getFieldValue: () => purchaseType, ...fields });
     // All existing builder directions are eligible if selected for Bot11.
     // Market/contract combinations still need to be offered by Deriv.
-    it.each([
+    const selectedContracts = [
         ['1HZ75V', 'DIGITOVER'], ['R_100', 'DIGITUNDER'],
         ['R_75', 'DIGITEVEN'], ['1HZ10V', 'DIGITODD'],
         ['JD75', 'DIGITMATCH'], ['JD100', 'DIGITDIFF'],
@@ -54,7 +54,8 @@ describe('catalogue execution-only fast path', () => {
         ['R_100', 'RUNHIGH'], ['R_100', 'RUNLOW'],
         ['R_100', 'CALLSPREAD'], ['R_100', 'PUTSPREAD'],
         ['R_100', 'MULTUP'], ['R_100', 'MULTDOWN'], ['R_100', 'ACCU'],
-    ])('recognises Bot11 selected %s / %s without modifying options', (symbol, purchaseType) => {
+    ];
+    it.each(selectedContracts)('recognises Bot11 selected %s / %s without modifying options', (symbol, purchaseType) => {
         const selected = Object.freeze({ symbol, contractTypes: Object.freeze([purchaseType]) });
         const parameters = Object.freeze({ ...trade, amount: 2, currency: 'USD' });
         expect(getFastBotPurchaseType(printerWorkspace(purchaseType), selected, parameters)).toBe(purchaseType);
@@ -89,6 +90,56 @@ describe('catalogue execution-only fast path', () => {
         expect(getFastBotPurchaseType(printerWorkspace('DIGITOVER', [], { disabled: true }), options, trade)).toBeNull();
         expect(getFastBotPurchaseType(printerWorkspace('DIGITOVER', [], { id: 'changed' }), options, trade)).toBeNull();
         expect(getFastBotPurchaseType(printerWorkspace('DIGITOVER', [], { getNextBlock: () => ({ type: 'notify' }) }), options, trade)).toBeNull();
+    });
+
+    const expertWorkspace = (purchaseType, extra = [], fields = {}) =>
+        workspace(identifiers[3], extra, { getFieldValue: () => purchaseType, ...fields });
+    it.each(selectedContracts)('recognises Expert Speed selected %s / %s without changing options', (symbol, purchaseType) => {
+        const selected = Object.freeze({ symbol, contractTypes: Object.freeze([purchaseType]) });
+        const parameters = Object.freeze({ ...trade, amount: 1, currency: 'USD' });
+        expect(getFastBotPurchaseType(expertWorkspace(purchaseType), selected, parameters)).toBe(purchaseType);
+        expect(parameters).toEqual({ ...trade, amount: 1, currency: 'USD' });
+        expect(selected).toEqual({ symbol, contractTypes: [purchaseType] });
+    });
+    it('preserves the Expert Speed default one-sided Over 2 contract', () => {
+        const parameters = Object.freeze({ ...trade, amount: 1, currency: 'USD', prediction: 2 });
+        const selected = Object.freeze({ symbol: '1HZ75V', contractTypes: Object.freeze(['DIGITOVER']) });
+        expect(getFastBotPurchaseType(expertWorkspace('DIGITOVER'), selected, parameters)).toBe('DIGITOVER');
+        expect(parameters).toEqual({ ...trade, amount: 1, currency: 'USD', prediction: 2 });
+    });
+    it('does not change Expert Speed contract duration, stake, barriers, prediction or limit orders', () => {
+        const cases = [
+            ['DIGITUNDER', { ...trade, duration: 5, prediction: 7 }],
+            ['CALL', { ...trade, duration: 3, duration_unit: 'm', barrierOffset: '+0.1' }],
+            ['EXPIRYRANGE', { ...trade, duration: 1, duration_unit: 'h', barrierOffset: '+0.2', secondBarrierOffset: '-0.2' }],
+            ['MULTUP', { basis: 'stake', multiplier: 100, limit_order: Object.freeze({ stop_loss: 1, take_profit: 5 }) }],
+            ['ACCU', { basis: 'stake', growth_rate: 0.02 }],
+            ['DIGITMATCH', { ...trade, basis: 'payout', prediction: 4 }],
+        ];
+        cases.forEach(([purchaseType, params]) => {
+            const parameters = Object.freeze({ ...params, amount: 8, currency: 'USD' });
+            const selected = { symbol: 'R_100', contractTypes: [purchaseType] };
+            expect(getFastBotPurchaseType(expertWorkspace(purchaseType), selected, parameters)).toBe(purchaseType);
+            expect(parameters).toEqual({ ...params, amount: 8, currency: 'USD' });
+        });
+    });
+    it('only accelerates the original Expert Speed single unconditional purchase', () => {
+        expect(getFastBotPurchaseType(expertWorkspace('DIGITUNDER'), options, trade)).toBe('DIGITUNDER');
+        expect(getFastBotPurchaseType(expertWorkspace('DIGITUNDER'), { ...options, contractTypes: ['DIGITOVER'] }, trade)).toBeNull();
+        expect(getFastBotPurchaseType(expertWorkspace('DIGITOVER'), { ...options, symbol: '' }, trade)).toBeNull();
+        expect(getFastBotPurchaseType(expertWorkspace('DIGITOVER'), options, { ...trade, basis: 'invalid' })).toBeNull();
+        expect(getFastBotPurchaseType(expertWorkspace('DIGITOVER'), options, undefined)).toBeNull();
+        ['tick_analysis', 'ask_price', 'payout', 'purchase'].forEach(type => {
+            expect(getFastBotPurchaseType(expertWorkspace('DIGITOVER', [{ type }]), options, trade)).toBeNull();
+        });
+        expect(getFastBotPurchaseType(expertWorkspace('DIGITOVER', [], { disabled: true }), options, trade)).toBeNull();
+        expect(getFastBotPurchaseType(expertWorkspace('DIGITOVER', [], { id: 'changed' }), options, trade)).toBeNull();
+        expect(getFastBotPurchaseType(expertWorkspace('DIGITOVER', [], { getNextBlock: () => ({ type: 'notify' }) }), options, trade)).toBeNull();
+    });
+    it('does not expand Alpha Bot eligibility to other markets or directions', () => {
+        expect(getFastBotPurchaseType(workspace(identifiers[2]), { ...options, symbol: 'R_75' }, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(identifiers[2], [], { getFieldValue: () => 'DIGITUNDER' }), options, trade)).toBeNull();
+        expect(getFastBotPurchaseType(workspace(identifiers[2]), options, { ...trade, duration: 5 })).toBeNull();
     });
     const dalembertIds = ['da_trade_root', 'da_before', 'da_purchase'];
     const riseFallType = {
