@@ -92,26 +92,55 @@ export const getSignalSniperSettlementDelay = (workspace, options, fast_purchase
     return null;
 };
 
-export const cancelSignalSniperSettlementCheck = engine => {
-    if (engine.signal_sniper_settlement_timer != null) {
-        clearTimeout(engine.signal_sniper_settlement_timer);
-        engine.signal_sniper_settlement_timer = null;
+/**
+ * Alpha's original single unconditional purchase may be configured for other
+ * digit directions or plain Volatility. Accelerate only the broker-confirmed
+ * settlement read, independently of the narrower ready-quote purchase path.
+ */
+export const getAlphaSettlementDelay = (workspace, options, trade_options) => {
+    if (trade_options?.duration_unit !== 't' || Number(trade_options.duration) !== 1 ||
+        trade_options.basis !== 'stake') return null;
+    const symbol = options?.symbol ?? '';
+    if (!/^(?:1HZ\d+V|R_\d+)$/.test(symbol)) return null;
+
+    const blocks = workspace?.getAllBlocks?.() ?? [];
+    const roots = blocks.filter(block => block.type === 'trade_definition' && enabled(block));
+    const entries = blocks.filter(block => block.type === 'before_purchase' && enabled(block));
+    if (roots.length !== 1 || roots[0].id !== '1#[S[W}OC|2oF#?r]!Q:' || entries.length !== 1) return null;
+    const identity = catalogue_entries.get(roots[0].id);
+    if (entries[0].id !== identity[0]) return null;
+    const buy = entries[0].getInputTargetBlock?.('BEFOREPURCHASE_STACK');
+    if (!enabled(buy) || buy.id !== identity[1] || buy.type !== 'purchase' || buy.getNextBlock?.()) return null;
+    const purchase_type = buy.getFieldValue?.('PURCHASE_LIST');
+    if (!['DIGITOVER', 'DIGITUNDER', 'DIGITEVEN', 'DIGITODD', 'DIGITMATCH', 'DIGITDIFF'].includes(purchase_type) ||
+        !options?.contractTypes?.includes(purchase_type)) return null;
+    if (blocks.some(block => enabled(block) && ['tick_analysis', 'ask_price', 'payout'].includes(block.type))) return null;
+    const purchases = blocks.filter(block => block.type === 'purchase' && enabled(block));
+    if (purchases.length !== 1 || purchases[0] !== buy) return null;
+
+    return /^1HZ\d+V$/.test(symbol) ? 1350 : 2350;
+};
+
+export const cancelEarlySettlementCheck = engine => {
+    if (engine.early_settlement_timer != null) {
+        clearTimeout(engine.early_settlement_timer);
+        engine.early_settlement_timer = null;
     }
 };
 
-export const scheduleSignalSniperSettlementCheck = (engine, api) => {
-    cancelSignalSniperSettlementCheck(engine);
+export const scheduleEarlySettlementCheck = (engine, api) => {
+    cancelEarlySettlementCheck(engine);
     const contract_id = engine.contractId;
-    if (!engine.signal_sniper_settlement_delay || !contract_id) return;
+    if (!engine.early_settlement_delay || !contract_id) return;
     const can_read = () => engine.expectedContractId(contract_id) &&
         !engine.$scope?.stopped && !engine.is_contract_watchdog_cancelled &&
         !api.is_stopping && api.is_authorized;
     if (!can_read()) return;
 
-    engine.signal_sniper_settlement_timer = setTimeout(() => {
-        engine.signal_sniper_settlement_timer = null;
+    engine.early_settlement_timer = setTimeout(() => {
+        engine.early_settlement_timer = null;
         if (can_read()) engine.queryOpenContract(contract_id);
-    }, engine.signal_sniper_settlement_delay);
+    }, engine.early_settlement_delay);
 };
 
 /** First watch after a new trade cycle only; never spin on an already-ready state. */
