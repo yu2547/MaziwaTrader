@@ -1,8 +1,9 @@
 import {
-    cancelSignalSniperSettlementCheck,
+    cancelEarlySettlementCheck,
+    getAlphaSettlementDelay,
     getFastBotPurchaseType,
     getSignalSniperSettlementDelay,
-    scheduleSignalSniperSettlementCheck,
+    scheduleEarlySettlementCheck,
     takeFastReadyWatch,
 } from '../../utils/fast-bot-execution';
 
@@ -288,11 +289,52 @@ describe('catalogue execution-only fast path', () => {
         expect(getSignalSniperSettlementDelay(sniperWorkspace('DIGITEVEN'), { ...evenOddOptions, symbol: 'JD75' }, null)).toBeNull();
         expect(getSignalSniperSettlementDelay(sniperWorkspace('DIGITEVEN'), evenOddOptions, null)).toBeNull();
     });
-    describe('SignalSniper settlement recovery timer', () => {
+    const alphaWorkspace = (purchaseType, extra = [], fields = {}) =>
+        workspace(identifiers[2], extra, { getFieldValue: () => purchaseType, ...fields });
+    it.each([
+        ['1HZ100V', 'DIGITOVER', 1350], ['1HZ75V', 'DIGITUNDER', 1350],
+        ['1HZ75V', 'DIGITEVEN', 1350], ['1HZ50V', 'DIGITODD', 1350],
+        ['1HZ25V', 'DIGITMATCH', 1350], ['1HZ10V', 'DIGITDIFF', 1350],
+        ['R_100', 'DIGITOVER', 2350], ['R_75', 'DIGITUNDER', 2350],
+        ['R_75', 'DIGITEVEN', 2350], ['R_50', 'DIGITODD', 2350],
+        ['R_25', 'DIGITMATCH', 2350], ['R_10', 'DIGITDIFF', 2350],
+    ])('uses Alpha early settlement read on %s / %s without changing trade options', (symbol, type, delay) => {
+        const selected = Object.freeze({symbol, contractTypes: Object.freeze([type])});
+        const params = Object.freeze({...trade, amount: 50, prediction: 3});
+        expect(getAlphaSettlementDelay(alphaWorkspace(type), selected, params)).toBe(delay);
+        expect(params).toEqual({...trade, amount: 50, prediction: 3});
+        // Existing ready-quote purchase eligibility must not broaden.
+        expect(getFastBotPurchaseType(alphaWorkspace(type), selected, params)).toBe(
+            /^1HZ/.test(symbol) && type === 'DIGITOVER' ? type : null
+        );
+    });
+    it('keeps non-target bots and longer or unsupported Alpha contracts on their existing settlement path', () => {
+        const selected = {symbol: 'R_75', contractTypes: ['DIGITOVER']};
+        expect(getAlphaSettlementDelay(workspace(identifiers[0]), selected, trade)).toBeNull();
+        expect(getAlphaSettlementDelay(workspace(identifiers[1]), selected, trade)).toBeNull();
+        expect(getAlphaSettlementDelay(workspace(identifiers[3]), selected, trade)).toBeNull();
+        expect(getAlphaSettlementDelay(sniperWorkspace('DIGITEVEN'), evenOddOptions, trade)).toBeNull();
+        expect(getAlphaSettlementDelay(alphaWorkspace('DIGITOVER'), selected, {...trade, duration: 2})).toBeNull();
+        expect(getAlphaSettlementDelay(alphaWorkspace('DIGITOVER'), selected, {...trade, duration_unit: 'm'})).toBeNull();
+        expect(getAlphaSettlementDelay(alphaWorkspace('DIGITOVER'), selected, {...trade, basis: 'payout'})).toBeNull();
+        expect(getAlphaSettlementDelay(alphaWorkspace('DIGITOVER'), {...selected, symbol: 'JD75'}, trade)).toBeNull();
+        expect(getAlphaSettlementDelay(alphaWorkspace('CALL'), {...selected, contractTypes: ['CALL']}, trade)).toBeNull();
+        expect(getAlphaSettlementDelay(alphaWorkspace('DIGITUNDER'), selected, trade)).toBeNull();
+    });
+    it('rejects changed or multiple Alpha entry/purchase blocks', () => {
+        const selected = {symbol: '1HZ75V', contractTypes: ['DIGITOVER']};
+        ['tick_analysis', 'ask_price', 'payout', 'purchase', 'before_purchase', 'trade_definition'].forEach(type => {
+            expect(getAlphaSettlementDelay(alphaWorkspace('DIGITOVER', [{type}]), selected, trade)).toBeNull();
+        });
+        expect(getAlphaSettlementDelay(alphaWorkspace('DIGITOVER', [], {disabled: true}), selected, trade)).toBeNull();
+        expect(getAlphaSettlementDelay(alphaWorkspace('DIGITOVER', [], {id: 'changed'}), selected, trade)).toBeNull();
+        expect(getAlphaSettlementDelay(alphaWorkspace('DIGITOVER', [], {getNextBlock: () => ({type: 'notify'})}), selected, trade)).toBeNull();
+    });
+    describe('catalogue early settlement recovery timer', () => {
         const api = () => ({ is_stopping: false, is_authorized: true });
         const makeEngine = (delay = 1350) => {
             const instance = {
-                signal_sniper_settlement_delay: delay,
+                early_settlement_delay: delay,
                 contractId: '123',
                 $scope: {},
                 queryOpenContract: jest.fn(),
@@ -304,7 +346,7 @@ describe('catalogue execution-only fast path', () => {
         afterEach(() => { jest.useRealTimers(); });
         it.each([1350, 2350])('reads an exact still-open contract only once after %s ms', delay => {
             const instance = makeEngine(delay);
-            scheduleSignalSniperSettlementCheck(instance, api());
+            scheduleEarlySettlementCheck(instance, api());
             jest.advanceTimersByTime(delay - 1);
             expect(instance.queryOpenContract).not.toHaveBeenCalled();
             jest.advanceTimersByTime(1);
@@ -317,11 +359,11 @@ describe('catalogue execution-only fast path', () => {
         });
         it.each(['settlement', 'sell notification', 'stopped'])('cancels the extra read on %s', () => {
             const instance = makeEngine();
-            scheduleSignalSniperSettlementCheck(instance, api());
-            cancelSignalSniperSettlementCheck(instance);
+            scheduleEarlySettlementCheck(instance, api());
+            cancelEarlySettlementCheck(instance);
             jest.advanceTimersByTime(6000);
             expect(instance.queryOpenContract).not.toHaveBeenCalled();
-            expect(instance.signal_sniper_settlement_timer).toBeNull();
+            expect(instance.early_settlement_timer).toBeNull();
         });
         it('never reads another contract, a stopped run or unauthorized session', () => {
             const cases = [
@@ -334,7 +376,7 @@ describe('catalogue execution-only fast path', () => {
             cases.forEach(change => {
                 const instance = makeEngine();
                 const session = api();
-                scheduleSignalSniperSettlementCheck(instance, session);
+                scheduleEarlySettlementCheck(instance, session);
                 change(instance, session);
                 jest.advanceTimersByTime(6000);
                 expect(instance.queryOpenContract).not.toHaveBeenCalled();
@@ -344,17 +386,17 @@ describe('catalogue execution-only fast path', () => {
             const other = makeEngine(null);
             const noContract = makeEngine();
             noContract.contractId = '';
-            scheduleSignalSniperSettlementCheck(other, api());
-            scheduleSignalSniperSettlementCheck(noContract, api());
+            scheduleEarlySettlementCheck(other, api());
+            scheduleEarlySettlementCheck(noContract, api());
             jest.advanceTimersByTime(6000);
             expect(other.queryOpenContract).not.toHaveBeenCalled();
             expect(noContract.queryOpenContract).not.toHaveBeenCalled();
         });
         it('replacing a pending timer cannot leave two reads queued', () => {
             const instance = makeEngine();
-            scheduleSignalSniperSettlementCheck(instance, api());
+            scheduleEarlySettlementCheck(instance, api());
             jest.advanceTimersByTime(1000);
-            scheduleSignalSniperSettlementCheck(instance, api());
+            scheduleEarlySettlementCheck(instance, api());
             jest.advanceTimersByTime(350);
             expect(instance.queryOpenContract).not.toHaveBeenCalled();
             jest.advanceTimersByTime(1000);

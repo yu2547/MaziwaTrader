@@ -5,7 +5,7 @@ import { MessageTypes } from '../../../constants/messages';
 import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { contract as broadcastContract, contractStatus } from '../utils/broadcast';
-import { cancelSignalSniperSettlementCheck, scheduleSignalSniperSettlementCheck } from '../utils/fast-bot-execution';
+import { cancelEarlySettlementCheck, scheduleEarlySettlementCheck } from '../utils/fast-bot-execution';
 import { markTiming, reportTiming } from '../utils/run-timing';
 import { openContractReceived, sell } from './state/actions';
 
@@ -182,11 +182,11 @@ export default Engine =>
             };
 
             schedule(CONTRACT_SILENCE_MS);
-            scheduleSignalSniperSettlementCheck(this, api_base);
+            scheduleEarlySettlementCheck(this, api_base);
         }
 
         stopContractWatchdog() {
-            cancelSignalSniperSettlementCheck(this);
+            cancelEarlySettlementCheck(this);
             if (this.contract_watchdog) {
                 clearTimeout(this.contract_watchdog);
                 this.contract_watchdog = null;

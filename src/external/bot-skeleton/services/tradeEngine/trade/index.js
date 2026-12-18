@@ -9,7 +9,8 @@ import { api_base } from '../../api/api-base';
 import { checkBlocksForProposalRequest, doUntilDone, readVirtualHookFromWorkspace } from '../utils/helpers';
 import { expectInitArg } from '../utils/sanitize';
 import {
-    cancelSignalSniperSettlementCheck,
+    cancelEarlySettlementCheck,
+    getAlphaSettlementDelay,
     getFastBotPurchaseType,
     getSignalSniperSettlementDelay,
     takeFastReadyWatch,
@@ -212,11 +213,11 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
         // rather than waiting for a redundant next tick after settlement.
         const workspace = typeof window !== 'undefined' ? window.Blockly?.derivWorkspace : undefined;
         this.fast_bot_purchase_type = getFastBotPurchaseType(workspace, this.options, this.tradeOptions);
-        this.signal_sniper_settlement_delay = getSignalSniperSettlementDelay(
+        this.early_settlement_delay = getSignalSniperSettlementDelay(
             workspace,
             this.options,
             this.fast_bot_purchase_type
-        );
+        ) ?? getAlphaSettlementDelay(workspace, this.options, this.tradeOptions);
         this.fast_first_before_watch = Boolean(this.fast_bot_purchase_type && !this.virtual_hook.is_enabled);
         this.makeDirectPurchaseDecision();
     }
@@ -241,12 +242,12 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
                     // The sell transaction is evidence that Deriv has settled
                     // this exact contract, not permission to assume its result.
                     // Only the targeted bots get the shorter direct lookup.
-                    if (this.fast_bot_purchase_type) {
+                    if (this.fast_bot_purchase_type || this.early_settlement_delay) {
                         const contract_id = data.transaction.contract_id;
                         if (!this.expectedContractId(contract_id) || this.$scope?.stopped || api_base.is_stopping) return;
                         // A sell event already provides a faster recovery trigger.
-                        // Do not leave the earlier one-shot SignalSniper read queued.
-                        cancelSignalSniperSettlementCheck(this);
+                        // Do not leave the earlier one-shot settlement read queued.
+                        cancelEarlySettlementCheck(this);
                         clearTimeout(this.transaction_recovery_timeout);
                         this.transaction_recovery_timeout = setTimeout(() => {
                             if (this.expectedContractId(contract_id) && !this.$scope?.stopped && !api_base.is_stopping) {
