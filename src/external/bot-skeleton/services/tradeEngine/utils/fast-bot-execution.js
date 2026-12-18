@@ -11,6 +11,7 @@ const catalogue_entries = new Map([
     ['1#[S[W}OC|2oF#?r]!Q:', ['%qFO+D9Q]cuaBo{alwAM', 'ntmp=s5BHO$*yKqzk8y`']],
     ['/x_@CLlCS^G^#AyDs=HT', ['WKBhcIx=}gmy*a5P*vga', ',{0hGLktcVm;D_NDd`$U']],
     ['da_trade_root', ['da_before', 'da_purchase']],
+    ['ss_trade_root', ['ss_before', 'ss_purchase']],
 ]);
 
 const enabled = block => block && block.disabled !== true && block.isEnabled?.() !== false;
@@ -39,6 +40,15 @@ export const getFastBotPurchaseType = (workspace, options, trade_options) => {
         if (trade_types.length !== 1 || trade_types[0].id !== 'da_tradetype' ||
             trade_types[0].getFieldValue?.('TRADETYPE_LIST') !== 'callput' ||
             !/^(?:1HZ\d+V|R_\d+)$/.test(symbol) || !['CALL', 'PUT'].includes(purchase_type) ||
+            trade_options.barrierOffset != null || trade_options.secondBarrierOffset != null ||
+            trade_options.prediction != null) return null;
+    } else if (roots[0].id === 'ss_trade_root') {
+        // SignalSniper's original unconditional Even/Odd purchase only.
+        // The XML, selected direction, staking and limits are untouched.
+        const trade_types = blocks.filter(block => block.type === 'trade_definition_tradetype' && enabled(block));
+        if (trade_types.length !== 1 || trade_types[0].id !== 'ss_tradetype' ||
+            trade_types[0].getFieldValue?.('TRADETYPE_LIST') !== 'evenodd' ||
+            !/^(?:1HZ\d+V|R_\d+)$/.test(symbol) || !['DIGITEVEN', 'DIGITODD'].includes(purchase_type) ||
             trade_options.barrierOffset != null || trade_options.secondBarrierOffset != null ||
             trade_options.prediction != null) return null;
     } else if (!/^1HZ\d+V$/.test(symbol) || purchase_type !== 'DIGITOVER') {

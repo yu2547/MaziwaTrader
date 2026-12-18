@@ -73,6 +73,43 @@ describe('catalogue execution-only fast path', () => {
         expect(getFastBotPurchaseType(dalembertWorkspace('CALL', [], riseFallType, { getNextBlock: () => ({ type: 'notify' }) }), riseFallOptions, trade)).toBeNull();
         expect(getFastBotPurchaseType(dalembertWorkspace('CALL', [], riseFallType, { disabled: true }), riseFallOptions, trade)).toBeNull();
     });
+    const sniperIds = ['ss_trade_root', 'ss_before', 'ss_purchase'];
+    const evenOddType = {
+        id: 'ss_tradetype',
+        type: 'trade_definition_tradetype',
+        getFieldValue: () => 'evenodd',
+    };
+    const sniperWorkspace = (purchaseType, extra = [], tradeType = evenOddType, fields = {}) =>
+        workspace(sniperIds, [tradeType, ...extra], { getFieldValue: () => purchaseType, ...fields });
+    const evenOddOptions = { symbol: '1HZ100V', contractTypes: ['DIGITEVEN', 'DIGITODD'] };
+
+    it.each([
+        ['1HZ100V', 'DIGITEVEN'],
+        ['1HZ75V', 'DIGITODD'],
+        ['R_75', 'DIGITEVEN'],
+        ['R_100', 'DIGITODD'],
+    ])('recognises SignalSniper on %s with %s without changing parameters', (symbol, purchaseType) => {
+        const selectedOptions = { ...evenOddOptions, symbol };
+        const tradeOptions = { ...trade, amount: 4, currency: 'USD' };
+        expect(getFastBotPurchaseType(sniperWorkspace(purchaseType), selectedOptions, tradeOptions)).toBe(purchaseType);
+        expect(tradeOptions).toEqual({ ...trade, amount: 4, currency: 'USD' });
+        expect(selectedOptions.contractTypes).toEqual(['DIGITEVEN', 'DIGITODD']);
+    });
+    it('accepts selected Even/Odd contracts but rejects a mismatched or changed contract type', () => {
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN'), { ...evenOddOptions, contractTypes: ['DIGITEVEN'] }, trade)).toBe('DIGITEVEN');
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITODD'), { ...evenOddOptions, contractTypes: ['DIGITEVEN'] }, trade)).toBeNull();
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITOVER'), { ...evenOddOptions, contractTypes: ['DIGITOVER'] }, trade)).toBeNull();
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [], { ...evenOddType, getFieldValue: () => 'overunder' }), evenOddOptions, trade)).toBeNull();
+    });
+    it('keeps SignalSniper longer durations, unsupported markets and changed entry conditions on the ordinary path', () => {
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN'), evenOddOptions, { ...trade, duration: 2 })).toBeNull();
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN'), evenOddOptions, { ...trade, basis: 'payout' })).toBeNull();
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN'), { ...evenOddOptions, symbol: 'JD75' }, trade)).toBeNull();
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [{ type: 'tick_analysis' }]), evenOddOptions, trade)).toBeNull();
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [{ type: 'purchase', id: 'other-buy' }]), evenOddOptions, trade)).toBeNull();
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [], evenOddType, { getNextBlock: () => ({ type: 'notify' }) }), evenOddOptions, trade)).toBeNull();
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [], evenOddType, { disabled: true }), evenOddOptions, trade)).toBeNull();
+    });
     const engine = overrides => ({
         fast_first_before_watch: true,
         fast_bot_purchase_type: 'DIGITOVER',
@@ -90,6 +127,13 @@ describe('catalogue execution-only fast path', () => {
         expect(takeFastReadyWatch(instance, 'before', true)).toBe(true);
         expect(takeFastReadyWatch(instance, 'before', true)).toBe(false);
         expect(takeFastReadyWatch(engine({ fast_bot_purchase_type: purchaseType, contractId: 'open' }), 'before', true)).toBe(false);
+    });
+    it.each(['DIGITEVEN', 'DIGITODD'])('preserves one-shot, open-contract and pacing gating for %s', purchaseType => {
+        const instance = engine({ fast_bot_purchase_type: purchaseType });
+        expect(takeFastReadyWatch(instance, 'before', true)).toBe(true);
+        expect(takeFastReadyWatch(instance, 'before', true)).toBe(false);
+        expect(takeFastReadyWatch(engine({ fast_bot_purchase_type: purchaseType, contractId: 'open' }), 'before', true)).toBe(false);
+        expect(takeFastReadyWatch(engine({ fast_bot_purchase_type: purchaseType }), 'before', false)).toBe(false);
     });
     it('preserves pacing, quote readiness and settlement gates', () => {
         expect(takeFastReadyWatch(engine(), 'before', false)).toBe(false);
