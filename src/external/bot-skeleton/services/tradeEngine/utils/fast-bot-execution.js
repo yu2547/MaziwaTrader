@@ -25,7 +25,8 @@ export const getFastBotPurchaseType = (workspace, options, trade_options) => {
     if (!identity || entries[0].id !== identity[0]) return null;
     const is_dollar_printer = roots[0].id === 'dp_root';
     const is_expert_speed = roots[0].id === '/x_@CLlCS^G^#AyDs=HT';
-    const uses_selected_contract = is_dollar_printer || is_expert_speed;
+    const is_maziwa_printer = roots[0].id === 'dpai26_root';
+    const uses_selected_contract = is_dollar_printer || is_expert_speed || is_maziwa_printer;
     if (!uses_selected_contract && (trade_options?.duration_unit !== 't' || Number(trade_options.duration) !== 1 ||
         trade_options.basis !== 'stake')) return null;
     const is_dalembert = roots[0].id === 'da_trade_root';
@@ -36,7 +37,7 @@ export const getFastBotPurchaseType = (workspace, options, trade_options) => {
     if (!options?.contractTypes?.includes(purchase_type)) return null;
 
     if (uses_selected_contract) {
-        // Bot11 and Expert Speed each have exactly one unconditional buy. Use the market and
+        // These three catalogue bots each have exactly one unconditional buy. Use the market and
         // contract selected by the existing builder (including longer or
         // untimed contracts), not a hard-coded symbol, direction or duration.
         // Leave all trade parameters, market availability, validation and
