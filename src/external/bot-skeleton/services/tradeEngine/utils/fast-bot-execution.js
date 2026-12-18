@@ -1,6 +1,6 @@
 /**
  * Execution-only optimisation for the catalogue strategies whose
- * purchase stack is exactly one unconditional DIGITOVER block. The XML and
+ * purchase stack is exactly one unconditional supported purchase block. The XML and
  * contract parameters are deliberately untouched. A different bot, or one
  * edited to use tick analysis, a price condition or another entry stack,
  * keeps the original tick-driven path.
@@ -10,27 +10,44 @@ const catalogue_entries = new Map([
     ['dpai26_root', ['dpai26_before', 'dpai26_buy']],
     ['1#[S[W}OC|2oF#?r]!Q:', ['%qFO+D9Q]cuaBo{alwAM', 'ntmp=s5BHO$*yKqzk8y`']],
     ['/x_@CLlCS^G^#AyDs=HT', ['WKBhcIx=}gmy*a5P*vga', ',{0hGLktcVm;D_NDd`$U']],
+    ['da_trade_root', ['da_before', 'da_purchase']],
 ]);
 
 const enabled = block => block && block.disabled !== true && block.isEnabled?.() !== false;
 
 export const getFastBotPurchaseType = (workspace, options, trade_options) => {
     if (trade_options?.duration_unit !== 't' || Number(trade_options.duration) !== 1 ||
-        trade_options.basis !== 'stake' || !/^1HZ\d+V$/.test(options?.symbol ?? '') ||
-        !options?.contractTypes?.includes('DIGITOVER')) return null;
+        trade_options.basis !== 'stake') return null;
     const blocks = workspace?.getAllBlocks?.() ?? [];
     const roots = blocks.filter(block => block.type === 'trade_definition' && enabled(block));
     const entries = blocks.filter(block => block.type === 'before_purchase' && enabled(block));
     if (roots.length !== 1 || entries.length !== 1) return null;
     const identity = catalogue_entries.get(roots[0].id);
     if (!identity || entries[0].id !== identity[0]) return null;
+    const is_dalembert = roots[0].id === 'da_trade_root';
+    const symbol = options?.symbol ?? '';
     const buy = entries[0].getInputTargetBlock?.('BEFOREPURCHASE_STACK');
-    if (!enabled(buy) || buy.id !== identity[1] || buy.type !== 'purchase' ||
-        buy.getFieldValue?.('PURCHASE_LIST') !== 'DIGITOVER' || buy.getNextBlock?.()) return null;
+    if (!enabled(buy) || buy.id !== identity[1] || buy.type !== 'purchase' || buy.getNextBlock?.()) return null;
+    const purchase_type = buy.getFieldValue?.('PURCHASE_LIST');
+    if (!options?.contractTypes?.includes(purchase_type)) return null;
+
+    if (is_dalembert) {
+        // CALL and PUT also represent Higher/Lower. Only the original
+        // unconditional Rise/Fall form, on ordinary or 1s Volatility indices,
+        // qualifies. Keep barrier-based and edited strategies on the normal path.
+        const trade_types = blocks.filter(block => block.type === 'trade_definition_tradetype' && enabled(block));
+        if (trade_types.length !== 1 || trade_types[0].id !== 'da_tradetype' ||
+            trade_types[0].getFieldValue?.('TRADETYPE_LIST') !== 'callput' ||
+            !/^(?:1HZ\d+V|R_\d+)$/.test(symbol) || !['CALL', 'PUT'].includes(purchase_type) ||
+            trade_options.barrierOffset != null || trade_options.secondBarrierOffset != null ||
+            trade_options.prediction != null) return null;
+    } else if (!/^1HZ\d+V$/.test(symbol) || purchase_type !== 'DIGITOVER') {
+        return null;
+    }
     // Keep all price-dependent and tick-analysis strategies on the original path.
     if (blocks.some(block => enabled(block) && ['tick_analysis', 'ask_price', 'payout'].includes(block.type))) return null;
     const purchases = blocks.filter(block => block.type === 'purchase' && enabled(block));
-    return purchases.length === 1 && purchases[0] === buy ? 'DIGITOVER' : null;
+    return purchases.length === 1 && purchases[0] === buy ? purchase_type : null;
 };
 
 /** First watch after a new trade cycle only; never spin on an already-ready state. */
