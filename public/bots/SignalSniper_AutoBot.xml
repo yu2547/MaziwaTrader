@@ -22,7 +22,7 @@
             <field name="TRADETYPE_LIST">evenodd</field>
             <next>
               <block type="trade_definition_contracttype" id="ss_contracttype" deletable="false" movable="false">
-                <field name="TYPE_LIST">both</field>
+                <field name="TYPE_LIST">DIGITEVEN</field>
                 <next>
                   <block type="trade_definition_candleinterval" id="ss_candle" deletable="false" movable="false">
                     <field name="CANDLEINTERVAL_LIST">60</field>
