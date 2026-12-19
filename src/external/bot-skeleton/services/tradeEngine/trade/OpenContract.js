@@ -6,7 +6,7 @@ import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { contract as broadcastContract, contractStatus } from '../utils/broadcast';
 import { cancelEarlySettlementCheck, scheduleEarlySettlementCheck } from '../utils/fast-bot-execution';
-import { markTiming, reportTiming } from '../utils/run-timing';
+import { markTiming, recordSignalSniperSettlement, reportTiming } from '../utils/run-timing';
 import { openContractReceived, sell } from './state/actions';
 
 /**
@@ -32,7 +32,11 @@ export default Engine =>
             if (!api_base.api) return;
             const subscription = api_base.api.onMessage().subscribe(({ data }) => {
                 if (data.msg_type === 'proposal_open_contract') {
-                    this.onOpenContract(data.proposal_open_contract);
+                    const source = data.echo_req?.contract_id != null && !data.echo_req?.subscribe
+                        ? 'socket_lookup_reply' : 'socket_status';
+                    this.onOpenContract(data.proposal_open_contract, source);
+                } else if (data.msg_type === 'transaction' && data.transaction?.action === 'sell') {
+                    recordSignalSniperSettlement('sell_event', data.transaction.contract_id, data.transaction);
                 }
             });
             api_base.pushSubscription(subscription);
@@ -47,7 +51,7 @@ export default Engine =>
          * the update first; the settled case clears contractId, and the second
          * copy is then ignored by expectedContractId.
          */
-        onOpenContract(contract) {
+        onOpenContract(contract, source = 'unspecified') {
             // The only emitter of 'bot.contract' - Transactions,
             // Summary and the Journal are all fed from here.
 
@@ -55,6 +59,7 @@ export default Engine =>
                 return;
             }
 
+            recordSignalSniperSettlement('contract_status', contract.contract_id, contract, source);
             this.last_contract_update_at = Date.now();
             this.setContractFlags(contract);
 
@@ -211,8 +216,9 @@ export default Engine =>
             const timeout = new Promise(resolve => {
                 timer = setTimeout(resolve, CONTRACT_QUERY_TIMEOUT_MS);
             });
+            recordSignalSniperSettlement('lookup_requested', contract_id);
             const request = Promise.resolve(api.send({ proposal_open_contract: 1, contract_id })).then(response =>
-                this.onOpenContract(response?.proposal_open_contract)
+                this.onOpenContract(response?.proposal_open_contract, 'lookup_promise')
             );
 
             return Promise.race([request, timeout])
