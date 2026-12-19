@@ -13,9 +13,10 @@ import {
     getAlphaSettlementDelay,
     getFastBotPurchaseType,
     getSignalSniperSettlementDelay,
+    isSignalSniperFastExecution,
     takeFastReadyWatch,
 } from '../utils/fast-bot-execution';
-import { canPurchase } from '../utils/run-pacing';
+import { canPurchase, isSlowExecution } from '../utils/run-pacing';
 import VirtualHookRunner from '../utils/virtual-hook-runner';
 import { proposalsReady, start } from './state/actions';
 import * as constants from './state/constants';
@@ -249,11 +250,15 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
                         // Do not leave the earlier one-shot settlement read queued.
                         cancelEarlySettlementCheck(this);
                         clearTimeout(this.transaction_recovery_timeout);
+                        // Allow a prompt sold stream update to cancel this read. Only
+                        // SignalSniper FAST shortens the grace period. The lookup
+                        // still has to return a confirmed result before restarting.
+                        const recoveryDelay = isSignalSniperFastExecution(this) && !isSlowExecution() ? 25 : 250;
                         this.transaction_recovery_timeout = setTimeout(() => {
                             if (this.expectedContractId(contract_id) && !this.$scope?.stopped && !api_base.is_stopping) {
                                 this.queryOpenContract(contract_id);
                             }
-                        }, 250);
+                        }, recoveryDelay);
                         return;
                     }
                     this.transaction_recovery_timeout = setTimeout(() => {
