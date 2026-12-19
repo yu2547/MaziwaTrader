@@ -33,6 +33,69 @@
     overflow: hidden;
 }
 
+// Only the canvas should pan. The account header and the navigation already
+// take up their own rows, and the measured Run bar includes the safe area.
+@media (max-width: 768px) {
+    .layout:has(.bot-builder--active) {
+        height: 100dvh;
+        overflow: clip;
+
+        .shell-nav__item {
+            gap: clamp(4px, 1.25vw, 7px);
+            padding-inline: clamp(4px, 5vw - 13px, 11px);
+            font-size: clamp(12px, 3vw, 13px);
+        }
+
+        .main-body {
+            flex: 1 1 0;
+            min-height: 0;
+            padding-bottom: var(--mw-exec-bar-height, 9.8rem);
+        }
+
+        .bot-dashboard,
+        .main {
+            height: 100%;
+        }
+
+        .bot-builder--active {
+            top: 1rem;
+            bottom: 0;
+            width: 100%;
+            height: auto;
+        }
+
+        // Give Blockly its own cell so dragging or zooming can never put a
+        // field behind Quick strategy or the vertical editing controls.
+        #scratch_div {
+            display: grid;
+            grid-template: 6.4rem minmax(0, 1fr) / 4rem minmax(0, 1fr);
+            height: 100%;
+
+            > .toolbar {
+                grid-area: 1 / 2;
+                position: relative;
+                inset-inline-start: auto;
+                height: auto;
+            }
+
+            > .toolbar__wrapper {
+                grid-area: 1 / 1 / -1 / 2;
+                position: relative;
+                top: 0;
+                height: 100%;
+                overscroll-behavior: contain;
+                z-index: 1;
+            }
+
+            > .injectionDiv {
+                grid-area: 2 / 2;
+                width: 100%;
+                height: 100%;
+            }
+        }
+    }
+}
+
 // The shell already supplies navigation. On desktop the editor starts below
 // it, with a separate results column and a compact execution control.
 @include desktop-screen {

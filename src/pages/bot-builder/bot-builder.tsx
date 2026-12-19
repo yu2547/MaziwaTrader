@@ -1,4 +1,5 @@
 import React from 'react';
+import type { BlockSvg, WorkspaceSvg } from 'blockly';
 import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
 import { useLocation } from 'react-router-dom';
@@ -26,7 +27,8 @@ const BotBuilder = observer(() => {
     const { isDesktop } = useDevice();
     const is_workspace_route = useLocation().pathname === '/';
     const { onMount, onUnmount } = app;
-    const el_ref = React.useRef<HTMLInputElement | null>(null);
+    const el_ref = React.useRef<HTMLDivElement | null>(null);
+    const framed_trade = React.useRef<BlockSvg | null>(null);
 
     // TODO: fix
     // const isMounted = useIsMounted();
@@ -46,8 +48,8 @@ const BotBuilder = observer(() => {
         }
     }, [active_tab, active_tour, isDesktop, is_preview_on_popup, is_workspace_route, toggleDrawer]);
 
-    React.useEffect(() => {
-        if (!is_workspace_route || active_tab !== DBOT_TABS.BOT_BUILDER || !isDesktop || is_preview_on_popup)
+    React.useLayoutEffect(() => {
+        if (!is_workspace_route || active_tab !== DBOT_TABS.BOT_BUILDER || is_preview_on_popup)
             return undefined;
 
         const workspace_element = el_ref.current;
@@ -55,9 +57,39 @@ const BotBuilder = observer(() => {
         const layout = workspace_element?.closest<HTMLElement>('.layout');
         if (!workspace_element || !content || !layout) return undefined;
 
+        const phone = window.matchMedia('(max-width: 768px)');
+        if (!isDesktop && phone.matches && !is_loading) {
+            const navigation = layout.querySelector<HTMLElement>('.shell-nav__scroller');
+            if (navigation) navigation.scrollLeft = 0;
+        }
+
         const resizeWorkspace = () => {
-            layout.style.setProperty('--mw-builder-content-top', `${content.getBoundingClientRect().top}px`);
-            if (window.Blockly?.derivWorkspace) blockly_store.setContainerSize();
+            if (isDesktop) {
+                layout.style.setProperty('--mw-builder-content-top', `${content.getBoundingClientRect().top}px`);
+            } else if (!phone.matches || is_loading) {
+                return;
+            }
+
+            const workspace: WorkspaceSvg | undefined = window.Blockly?.derivWorkspace;
+            if (!workspace) return;
+            blockly_store.setContainerSize();
+            if (isDesktop) return;
+
+            // Imports replace the block even when the same XML is opened twice.
+            // Subsequent resizes and tab switches must preserve manual zoom and pan.
+            const trade = workspace.getTopBlocks(false).find(block => block.type === 'trade_definition');
+            if (!trade || trade === framed_trade.current) return;
+            const { viewWidth, viewHeight } = workspace.getMetrics();
+            const { width } = trade.getHeightWidth();
+            if (!viewWidth || !viewHeight || !width) return;
+
+            // Show the first column with a glimpse of the next. Limit zoom-out
+            // for strategies containing very wide expressions.
+            workspace.setScale(Math.max(0.45, Math.min(0.6, (viewWidth * 0.8) / width)));
+            const { x, y } = trade.getRelativeToSurfaceXY();
+            const start = workspace.RTL ? viewWidth - 8 : 8;
+            workspace.scroll(start - x * workspace.scale, 6 - y * workspace.scale);
+            framed_trade.current = trade;
         };
         const resize_observer = new ResizeObserver(resizeWorkspace);
         resize_observer.observe(content);
