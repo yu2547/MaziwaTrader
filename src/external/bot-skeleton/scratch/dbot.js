@@ -3,6 +3,7 @@ import { config } from '../constants/config';
 import { api_base } from '../services/api/api-base';
 import ApiHelpers from '../services/api/api-helpers';
 import { getSignalSniperDirection } from '../services/tradeEngine/utils/fast-bot-execution';
+import { createSignalSniperLossGuard, isSignalSniperLossWorkspace, readSignalSniperLossLimit } from '../services/tradeEngine/utils/signal-sniper-loss-limit';
 import Interpreter from '../services/tradeEngine/utils/interpreter';
 import { beginSignalSniperTiming, endSignalSniperTiming } from '../services/tradeEngine/utils/run-timing';
 import { compareXml, observer as globalObserver } from '../utils';
@@ -265,6 +266,8 @@ class DBot {
 
         try {
             api_base.is_stopping = false;
+            const loss_limit = readSignalSniperLossLimit(this.workspace);
+            const loss_guard = loss_limit === null ? null : createSignalSniperLossGuard(loss_limit);
             const code = this.generateCode();
             if (!this.interpreter.bot.tradeEngine.checkTicksPromiseExists()) this.interpreter = Interpreter();
 
@@ -273,7 +276,7 @@ class DBot {
             api_base.setIsRunning(true);
             const timing_run = beginSignalSniperTiming(this.workspace);
             this.signal_sniper_timing_run = timing_run;
-            this.interpreter.run(code).catch(error => {
+            this.interpreter.run(code, loss_guard).catch(error => {
                 globalObserver.emit('Error', error);
                 this.stopBot();
             }).finally(() => endSignalSniperTiming(timing_run));
@@ -296,6 +299,7 @@ class DBot {
         // are no registered tick-analysis callbacks; actual tick-dependent
         // strategies retain their existing path.
         const is_signal_sniper = Boolean(getSignalSniperDirection(this.workspace));
+        const has_signal_sniper_loss_limit = isSignalSniperLossWorkspace(this.workspace);
         return `
             var BinaryBotPrivateInit;
             var BinaryBotPrivateStart;
@@ -359,6 +363,7 @@ class DBot {
                     BinaryBotPrivateRun(BinaryBotPrivateDuringPurchase);
                 }
                 BinaryBotPrivateTickAnalysis();
+                ${has_signal_sniper_loss_limit ? 'if (Bot.signalSniperStopLossReached()) { Bot.isTradeAgain(false); break; }' : ''}
                 if (!BinaryBotPrivateRun(BinaryBotPrivateAfterPurchase)) {
                     break;
                 }
