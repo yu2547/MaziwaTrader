@@ -39,6 +39,7 @@ const Interpreter = () => {
     let bot = Interface($scope);
     let interpreter = {};
     let onFinish;
+    let sessionLossGuard = null;
 
     $scope.observer.register('REVERT', watchName =>
         revert(watchName === 'before' ? $scope.beforeState : $scope.duringState)
@@ -47,6 +48,9 @@ const Interpreter = () => {
     function init() {
         $scope = createScope();
         bot = Interface($scope);
+        // Automatic error recovery remains in the same user-initiated run.
+        // Keep its loss budget rather than granting a fresh one.
+        bot.tradeEngine.signal_sniper_loss_guard = sessionLossGuard;
         interpreter = {};
         onFinish = () => {};
     }
@@ -232,7 +236,9 @@ const Interpreter = () => {
         });
     }
 
-    function run(code) {
+    function run(code, lossGuard = null) {
+        sessionLossGuard = lossGuard;
+        bot.tradeEngine.signal_sniper_loss_guard = sessionLossGuard;
         return new Promise((resolve, reject) => {
             const onError = e => {
                 if ($scope.stopped) {
@@ -241,6 +247,13 @@ const Interpreter = () => {
                 // DBot handles 'InvalidToken' internally
                 if (e.code === 'InvalidToken') {
                     globalObserver.emit('client.invalid_token');
+                    return;
+                }
+                if (sessionLossGuard && (bot.tradeEngine.contractId || bot.tradeEngine.signal_sniper_buy_pending)) {
+                    // Never start a fresh engine with an unreconciled purchase
+                    // or contract whose final P/L is still unknown.
+                    globalObserver.emit('ui.log.error', 'SignalSniper stopped: check the open or unconfirmed contract in account reports before restarting.');
+                    globalObserver.emit('bot.click_stop');
                     return;
                 }
                 if (shouldStopOnError(bot, e?.code)) {
