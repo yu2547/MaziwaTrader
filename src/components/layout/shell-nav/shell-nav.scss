@@ -1,4 +1,3 @@
-
 /*
  * MAZIWA TRADER — PREMIUM NAVIGATION
  * Dark navy bar, cyan icons, white text,
@@ -150,15 +149,21 @@ $shell-nav-text: #ffffff;
     }
 }
 
-// Smaller screens retain full navigation labels.
-// Users can swipe horizontally without forcing
-// the entire page to scroll sideways.
-
+// On phones the account header is already sticky. Keep this navigation fixed
+// immediately below it, so loading/centering a large Blockly bot cannot scroll
+// Dashboard, Bot Builder, Trading Bots and the remaining destinations away.
 @media (max-width: 768px) {
     .shell-nav {
+        position: sticky;
+        top: 4rem;
+        z-index: 90;
+        isolation: isolate;
+        box-shadow: 0 0.35rem 1.2rem rgb(1 15 25 / 24%);
+
         &__scroller {
             -webkit-overflow-scrolling: touch;
             scroll-snap-type: x proximity;
+            scroll-padding-inline: 1rem;
         }
 
         &__item {
