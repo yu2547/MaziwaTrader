@@ -108,17 +108,20 @@ export const getFastBotPurchaseType = (workspace, options, trade_options) => {
 /**
  * SignalSniper uses a one-tick, unconditional digit contract. A delayed
  * all-contracts stream or sell transaction must not hold it for the full
- * six-second generic watchdog. Allow one direct read near the expected
+ * six-second generic watchdog. Allow a bounded direct read near the expected
  * settlement, then let the existing stream and watchdog handle everything.
  * The read cannot buy, sell, or assume an outcome.
  */
+const SIGNAL_SNIPER_SETTLEMENT_1S_MS = 1100;
+const SIGNAL_SNIPER_SETTLEMENT_2S_MS = 2100;
+
 export const getSignalSniperSettlementDelay = (workspace, options, fast_purchase_type) => {
     if (!['DIGITEVEN', 'DIGITODD'].includes(fast_purchase_type)) return null;
     const roots = (workspace?.getAllBlocks?.() ?? []).filter(block => block.type === 'trade_definition' && enabled(block));
     if (roots.length !== 1 || roots[0].id !== 'ss_trade_root') return null;
     const symbol = options?.symbol ?? '';
-    if (/^1HZ\d+V$/.test(symbol)) return 1350;
-    if (/^R_\d+$/.test(symbol)) return 2350;
+    if (/^1HZ\d+V$/.test(symbol)) return SIGNAL_SNIPER_SETTLEMENT_1S_MS;
+    if (/^R_\d+$/.test(symbol)) return SIGNAL_SNIPER_SETTLEMENT_2S_MS;
     return null;
 };
 
@@ -151,7 +154,17 @@ export const getAlphaSettlementDelay = (workspace, options, trade_options) => {
     return /^1HZ\d+V$/.test(symbol) ? 1350 : 2350;
 };
 
+/** The delay is assigned only by the catalogue identity/strategy check above.
+ * Alpha's delay remains 1350/2350 and is never eligible for this path. */
+export const isSignalSniperFastExecution = engine =>
+    [SIGNAL_SNIPER_SETTLEMENT_1S_MS, SIGNAL_SNIPER_SETTLEMENT_2S_MS].includes(engine.early_settlement_delay) &&
+    ['DIGITEVEN', 'DIGITODD'].includes(engine.fast_bot_purchase_type) &&
+    !engine.virtual_hook?.is_enabled;
+
 export const cancelEarlySettlementCheck = engine => {
+    // Invalidate a read already in flight too; an old completion must not
+    // schedule another timer after a sell notification, stop or new contract.
+    engine.early_settlement_generation = (engine.early_settlement_generation ?? 0) + 1;
     if (engine.early_settlement_timer != null) {
         clearTimeout(engine.early_settlement_timer);
         engine.early_settlement_timer = null;
@@ -162,14 +175,36 @@ export const scheduleEarlySettlementCheck = (engine, api) => {
     cancelEarlySettlementCheck(engine);
     const contract_id = engine.contractId;
     if (!engine.early_settlement_delay || !contract_id) return;
-    const can_read = () => engine.expectedContractId(contract_id) &&
+    const generation = engine.early_settlement_generation;
+    const can_read = () => engine.early_settlement_generation === generation &&
+        engine.expectedContractId(contract_id) &&
         !engine.$scope?.stopped && !engine.is_contract_watchdog_cancelled &&
         !api.is_stopping && api.is_authorized;
     if (!can_read()) return;
+    const sniper = isSignalSniperFastExecution(engine);
 
     engine.early_settlement_timer = setTimeout(() => {
         engine.early_settlement_timer = null;
-        if (can_read()) engine.queryOpenContract(contract_id);
+        if (!can_read()) return;
+        if (!sniper) {
+            engine.queryOpenContract(contract_id);
+            return;
+        }
+        // At most two serial, read-only lookups; the stream, existing sell
+        // recovery and watchdog remain authoritative. Never infer settlement.
+        let read;
+        try { read = engine.queryOpenContract(contract_id); }
+        catch { return; }
+        Promise.resolve(read).then(() => {
+            if (!can_read()) return;
+            engine.early_settlement_timer = setTimeout(() => {
+                engine.early_settlement_timer = null;
+                if (can_read()) {
+                    try { Promise.resolve(engine.queryOpenContract(contract_id)).catch(() => {}); }
+                    catch { /* existing watchdog still monitors this contract */ }
+                }
+            }, 650);
+        }).catch(() => { /* existing watchdog still monitors this contract */ });
     }, engine.early_settlement_delay);
 };
 

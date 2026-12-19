@@ -300,10 +300,10 @@ describe('catalogue execution-only fast path', () => {
     });
 
     it.each([
-        ['1HZ100V', 'DIGITEVEN', 1350],
-        ['1HZ75V', 'DIGITODD', 1350],
-        ['R_75', 'DIGITEVEN', 2350],
-        ['R_100', 'DIGITODD', 2350],
+        ['1HZ100V', 'DIGITEVEN', 1100],
+        ['1HZ75V', 'DIGITODD', 1100],
+        ['R_75', 'DIGITEVEN', 2100],
+        ['R_100', 'DIGITODD', 2100],
     ])('uses SignalSniper early settlement read on %s / %s', (symbol, purchaseType, expectedDelay) => {
         const selected = { ...evenOddOptions, symbol };
         const ws = sniperWorkspace(purchaseType);

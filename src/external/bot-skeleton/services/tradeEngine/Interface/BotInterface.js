@@ -1,8 +1,22 @@
 import { observer as globalObserver } from '../../../utils/observer';
+import { isSignalSniperFastExecution } from '../utils/fast-bot-execution';
 import { createDetails } from '../utils/helpers';
 
 const getBotInterface = tradeEngine => {
-    const getDetail = i => createDetails(tradeEngine.data.contract)[i];
+    let cachedContract;
+    let cachedDetails;
+    const getDetail = i => {
+        const contract = tradeEngine.data.contract;
+        if (!isSignalSniperFastExecution(tradeEngine) || !contract?.is_sold) return createDetails(contract)[i];
+        // The final result object is replaced on the next contract update.
+        // Reuse the same formatted details through the after-purchase blocks,
+        // without caching an open contract or changing any value read by XML.
+        if (cachedContract !== contract) {
+            cachedDetails = createDetails(contract);
+            cachedContract = contract;
+        }
+        return cachedDetails[i];
+    };
 
     return {
         init: (...args) => tradeEngine.init(...args),
