@@ -10,11 +10,23 @@ import './dashboard-hero.scss';
 type TIcon = 'upload' | 'robot' | 'crown' | 'analysis';
 
 const ActionIcon = ({ kind }: { kind: TIcon }) => (
-    <svg viewBox='0 0 32 32' width='26' height='26' fill='none' stroke='currentColor' strokeWidth='2.2' strokeLinecap='round' strokeLinejoin='round' aria-hidden='true'>
-        {kind === 'upload' && <path d='M16 22V5m-7 7 7-7 7 7M5 22v5h22v-5' />}
-        {kind === 'robot' && <><rect x='5' y='10' width='22' height='17' rx='4'/><path d='M16 10V5M13 5h6M1 15v7m30-7v7M12 23h8'/><circle cx='11' cy='17' r='1'/><circle cx='21' cy='17' r='1'/></>}
-        {kind === 'crown' && <><path d='m4 9 7 7 5-11 5 11 7-7-4 15H8L4 9ZM9 28h14'/><circle cx='4' cy='8' r='1'/><circle cx='28' cy='8' r='1'/></>}
-        {kind === 'analysis' && <><rect x='4' y='18' width='5' height='9' rx='1'/><rect x='13' y='11' width='5' height='16' rx='1'/><rect x='22' y='4' width='5' height='23' rx='1'/></>}
+    <svg viewBox='0 0 32 32' fill='none' stroke='currentColor' strokeWidth='2.8'
+        strokeLinecap='round' strokeLinejoin='round' aria-hidden='true'>
+        {kind === 'upload' && <path d='M16 21V4m-6 6 6-6 6 6M4 21v5q0 2 2 2h20q2 0 2-2v-5' />}
+        {kind === 'robot' && (
+            <>
+                <rect x='4.5' y='10' width='23' height='17' rx='4' />
+                <path d='M16 10V5M1.5 17v4m29-4v4M12 18v1m8-1v1' />
+                <circle cx='16' cy='4' r='1.3' />
+            </>
+        )}
+        {kind === 'crown' && (
+            <>
+                <path d='m3 9 7 6 6-10 6 10 7-6-4 18H7Z' />
+                <circle cx='3' cy='9' r='1.4' /><circle cx='16' cy='5' r='1.4' /><circle cx='29' cy='9' r='1.4' />
+            </>
+        )}
+        {kind === 'analysis' && <path strokeWidth='5.5' d='M6 26v-6m10 6V12m10 14V5' />}
     </svg>
 );
 
@@ -59,7 +71,10 @@ const DashboardHero = observer(() => {
             <div className='mw-dashboard-hero__panel'>
                 <div className='mw-dashboard-hero__copy'>
                     <p className='mw-dashboard-hero__greeting'>{greetingFor(hour)}</p>
-                    <h1>{login_id || localize('Welcome to Maziwa Trader')} <span className='mw-dashboard-hero__wave' aria-hidden='true'>👋</span></h1>
+                    <h1>
+                        {login_id || localize('Welcome to Maziwa Trader')}{' '}
+                        <span className='mw-dashboard-hero__wave' aria-hidden='true' />
+                    </h1>
                     <p className='mw-dashboard-hero__subtitle'>{localize('Your complete trading hub for building, running, and managing trading bots.')}</p>
                     <span className='mw-dashboard-hero__accent' />
                 </div>
@@ -75,7 +90,10 @@ const DashboardHero = observer(() => {
                         <span className='mw-dashboard-hero-card__icon'><ActionIcon kind={action.icon} /></span>
                         <strong>{action.title}</strong>
                         <span className='mw-dashboard-hero-card__description'>{action.description}</span>
-                        <span className='mw-dashboard-hero-card__arrow' aria-hidden='true'>→</span>
+                        <svg className='mw-dashboard-hero-card__arrow' aria-hidden='true' viewBox='0 0 32 22'
+                            fill='none' stroke='currentColor' strokeLinecap='round' strokeLinejoin='round' strokeWidth='2.8'>
+                            <path d='M2 11h26m-8-8 8 8-8 8' />
+                        </svg>
                     </button>
                 ))}
             </div>
