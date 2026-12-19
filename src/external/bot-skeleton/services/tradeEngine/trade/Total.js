@@ -39,6 +39,7 @@ export default Engine =>
 
             const profit = getRoundedNumber(Number(sellPrice) - Number(buyPrice), currency);
 
+            this.signal_sniper_loss_guard?.record(contract.contract_id, profit, currency, getRoundedNumber);
             const win = profit > 0;
 
             const accountStat = this.getAccountStat();
