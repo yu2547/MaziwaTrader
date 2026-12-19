@@ -4,6 +4,7 @@ import { api_base } from '../services/api/api-base';
 import ApiHelpers from '../services/api/api-helpers';
 import { getSignalSniperDirection } from '../services/tradeEngine/utils/fast-bot-execution';
 import Interpreter from '../services/tradeEngine/utils/interpreter';
+import { beginSignalSniperTiming, endSignalSniperTiming } from '../services/tradeEngine/utils/run-timing';
 import { compareXml, observer as globalObserver } from '../utils';
 import { getSavedWorkspaces, saveWorkspaceToRecent } from '../utils/local-storage';
 import { isDbotRTL } from '../utils/workspace';
@@ -270,10 +271,12 @@ class DBot {
             this.is_bot_running = true;
 
             api_base.setIsRunning(true);
+            const timing_run = beginSignalSniperTiming(this.workspace);
+            this.signal_sniper_timing_run = timing_run;
             this.interpreter.run(code).catch(error => {
                 globalObserver.emit('Error', error);
                 this.stopBot();
-            });
+            }).finally(() => endSignalSniperTiming(timing_run));
         } catch (error) {
             globalObserver.emit('Error', error);
 
@@ -373,7 +376,9 @@ class DBot {
 
         api_base.setIsRunning(false);
 
+        const timing_run = this.signal_sniper_timing_run;
         await this.interpreter.stop();
+        endSignalSniperTiming(timing_run);
         this.is_bot_running = false;
         this.interpreter = null;
         this.interpreter = Interpreter();
@@ -386,7 +391,9 @@ class DBot {
      */
     async terminateBot() {
         if (this.interpreter) {
+            const timing_run = this.signal_sniper_timing_run;
             await this.interpreter.terminateSession();
+            endSignalSniperTiming(timing_run);
             this.interpreter = null;
             this.interpreter = Interpreter();
             await this.interpreter.bot.tradeEngine.watchTicks(this.symbol);

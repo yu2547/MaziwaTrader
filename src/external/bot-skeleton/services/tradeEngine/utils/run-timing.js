@@ -1,4 +1,48 @@
 import { isDebugEnabled } from '@/utils/debug-log';
+import { observer } from '../../../utils/observer';
+import { getSignalSniperDirection } from './fast-bot-execution';
+import { createSignalSniperTimingRecorder, timingRowsToCsv } from './signal-sniper-timing';
+
+const signalSniperTiming = createSignalSniperTimingRecorder();
+let removeTimingListeners = null;
+
+export const subscribeSignalSniperTiming = signalSniperTiming.subscribe;
+export const getSignalSniperTimingSnapshot = signalSniperTiming.getSnapshot;
+export const getSignalSniperTimingCsv = () => timingRowsToCsv(signalSniperTiming.getRows());
+
+export const endSignalSniperTiming = runId => {
+    if (!runId || signalSniperTiming.getRunId() !== runId) return;
+    try {
+        removeTimingListeners?.();
+        removeTimingListeners = null;
+        signalSniperTiming.stop(runId);
+    } catch { /* telemetry is never allowed to interrupt a trade */ }
+};
+
+export const beginSignalSniperTiming = workspace => {
+    try {
+        endSignalSniperTiming(signalSniperTiming.getRunId());
+        const direction = getSignalSniperDirection(workspace);
+        if (!direction) return null;
+        const market = workspace.getAllBlocks().find(block => block.id === 'ss_market' && block.type === 'trade_definition_market')
+            ?.getFieldValue?.('SYMBOL_LIST') ?? '';
+        const runId = signalSniperTiming.start({ market, direction });
+        const onStatus = status => {
+            try { signalSniperTiming.purchaseStatus(status); } catch { /* diagnostics only */ }
+        };
+        const onStop = () => endSignalSniperTiming(runId);
+        removeTimingListeners = () => {
+            observer.unregister('contract.status', onStatus);
+            observer.unregister('bot.stop', onStop);
+        };
+        observer.register('contract.status', onStatus);
+        observer.register('bot.stop', onStop);
+        return runId;
+    } catch {
+        endSignalSniperTiming(signalSniperTiming.getRunId());
+        return null;
+    }
+};
 
 /**
  * Times one trade cycle so the slow step can be identified instead of guessed
@@ -10,14 +54,19 @@ import { isDebugEnabled } from '@/utils/debug-log';
  * change would have left the bot holding a dead price and quietly not trading.
  * Hence measuring first.
  *
- * Off unless localStorage mw_debug = '1', the same switch the rest of the
+ * The general-purpose console log is off unless localStorage mw_debug = '1',
+ * the same switch the rest of the
  * app's logging uses, so this costs a boolean read per trade in normal use and
- * needs no rebuild to turn on against a real session.
+ * needs no rebuild to turn on against a real session. SignalSniper's separate
+ * local CSV recorder runs only when that exact catalogue bot is started.
  */
 const marks = {};
 let cycle = 0;
 
 export const markTiming = stage => {
+    try {
+        if (signalSniperTiming.getRunId()) signalSniperTiming.mark(stage);
+    } catch { /* diagnostics only */ }
     if (!isDebugEnabled()) return;
     marks[stage] = performance.now();
 };
@@ -40,6 +89,9 @@ const format = (label, from, to) => {
  * is the big one - not when each thing happened.
  */
 export const reportTiming = () => {
+    try {
+        if (signalSniperTiming.getRunId()) signalSniperTiming.report();
+    } catch { /* diagnostics only */ }
     if (!isDebugEnabled()) return;
     cycle += 1;
 
