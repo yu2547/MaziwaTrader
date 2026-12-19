@@ -253,7 +253,7 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
                         // Allow a prompt sold stream update to cancel this read. Only
                         // SignalSniper FAST shortens the grace period. The lookup
                         // still has to return a confirmed result before restarting.
-                        const recoveryDelay = isSignalSniperFastExecution(this) && !isSlowExecution() ? 25 : 250;
+                        const recoveryDelay = isSignalSniperFastExecution(this) && !isSlowExecution() ? 0 : 250;
                         this.transaction_recovery_timeout = setTimeout(() => {
                             if (this.expectedContractId(contract_id) && !this.$scope?.stopped && !api_base.is_stopping) {
                                 this.queryOpenContract(contract_id);

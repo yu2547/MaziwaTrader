@@ -171,7 +171,7 @@ export const cancelEarlySettlementCheck = engine => {
     }
 };
 
-export const scheduleEarlySettlementCheck = (engine, api) => {
+export const scheduleEarlySettlementCheck = (engine, api, delay = engine.early_settlement_delay) => {
     cancelEarlySettlementCheck(engine);
     const contract_id = engine.contractId;
     if (!engine.early_settlement_delay || !contract_id) return;
@@ -205,7 +205,7 @@ export const scheduleEarlySettlementCheck = (engine, api) => {
                 }
             }, 650);
         }).catch(() => { /* existing watchdog still monitors this contract */ });
-    }, engine.early_settlement_delay);
+    }, delay);
 };
 
 /** First watch after a new trade cycle only; never spin on an already-ready state. */

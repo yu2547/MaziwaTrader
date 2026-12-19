@@ -111,3 +111,28 @@ test('other bots and virtual hook do not prefetch', () => {
     engine.prepareChangedStakeQuotes();
     expect(calls).toEqual([]);
 });
+
+test('a failed price does not disable prefetch on the next purchase or reuse a transport id', async () => {
+    let fail = true;
+    const { engine, calls, template, finish } = setup(reply => fail ? { error: { code: 'Unavailable' } } : reply);
+    template.req_id = 77;
+    engine.prepareChangedStakeQuotes();
+    await Promise.resolve();
+    fail = false;
+    engine.contractId = 43;
+    engine.prepareChangedStakeQuotes();
+    await Promise.resolve();
+    expect(calls.length).toBe(2);
+    expect(calls[1].req_id).toBe(undefined);
+    finish();
+    engine.data.contract.contract_id = 43;
+    expect(engine.useChangedStakeQuote()).toBe(true);
+});
+
+test('rate limits suspend speculative requests', async () => {
+    const { engine, calls } = setup(() => ({ error: { code: 'RateLimit' } }));
+    engine.prepareChangedStakeQuotes();
+    await Promise.resolve();
+    engine.prepareChangedStakeQuotes();
+    expect(calls.length).toBe(1);
+});

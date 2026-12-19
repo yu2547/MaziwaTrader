@@ -5,10 +5,12 @@ import { unrecoverable_errors } from '../../../constants/messages';
 import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import Interface from '../Interface';
+import { isSignalSniperFastExecution } from './fast-bot-execution';
+import { isSlowExecution } from './run-pacing';
 import { createScope } from './cliTools';
 
-JSInterpreter.prototype.takeStateSnapshot = function () {
-    const newStateStack = cloneThorough(this.stateStack, undefined, undefined, undefined, true);
+JSInterpreter.prototype.takeStateSnapshot = function (indexed = false) {
+    const newStateStack = cloneThorough(this.stateStack, undefined, undefined, undefined, true, indexed);
     return newStateStack;
 };
 
@@ -99,6 +101,7 @@ const Interpreter = () => {
     }
 
     function initFunc(js_interpreter, scope) {
+        const indexedSnapshot = () => isSignalSniperFastExecution(bot.tradeEngine) && !isSlowExecution();
         const bot_interface = bot.getInterface();
         const { getTicksInterface, alert, prompt, sleep, console: custom_console } = bot_interface;
         const ticks_interface = getTicksInterface;
@@ -124,7 +127,7 @@ const Interpreter = () => {
             js_interpreter.nativeToPseudo((...args) => {
                 const { start } = bot_interface;
                 if (shouldRestartOnError(bot)) {
-                    $scope.startState = js_interpreter.takeStateSnapshot();
+                    $scope.startState = js_interpreter.takeStateSnapshot(indexedSnapshot());
                 }
                 start(...args);
             })
@@ -148,7 +151,7 @@ const Interpreter = () => {
                 const { watch } = bot.getInterface();
 
                 if (timeMachineEnabled(bot)) {
-                    const snapshot = interpreter.takeStateSnapshot();
+                    const snapshot = interpreter.takeStateSnapshot(indexedSnapshot());
                     if (watchName === 'before') {
                         $scope.beforeState = snapshot;
                     } else {
