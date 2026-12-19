@@ -84,28 +84,43 @@ const MarketInsight = observer(() => {
     return (
         <div className='mw-market-insight'>
             <div className='mw-market-insight__chart' aria-label={localize('Volatility 100 Index, five-second candles')}>
-                <svg viewBox='0 0 384 120' preserveAspectRatio='none' role='img' aria-label={localize('Live candlestick chart')}>
+                <svg viewBox='0 0 400 120' preserveAspectRatio='none' role='img' aria-label={localize('Live candlestick chart')}>
                     {has_live_price && latest !== undefined && (
-                        <line className='mw-market-insight__price-line' x1='0' x2='384' y1={y(latest)} y2={y(latest)} />
+                        <line className='mw-market-insight__price-line' x1='0' x2='392' y1={y(latest)} y2={y(latest)} />
                     )}
                     {candles.map((candle, i) => {
-                        const color = candle.close >= candle.open ? '#19d3a5' : '#ff6575';
+                        const color = candle.close >= candle.open ? '#08e4a2' : '#ff6268';
                         const x = (CANDLE_COUNT - candles.length + i) * 16 + 8;
                         const newest = i === candles.length - 1;
                         return (
                             <g key={candle.epoch} className={'mw-market-insight__candle' + (newest ? ' mw-market-insight__candle--latest' : '')} style={{ transform: 'translateX(' + x + 'px)' }}>
                                 <rect x='-0.7' y={y(candle.high)} width='1.4' height={Math.max(1, y(candle.low) - y(candle.high))} fill={color} />
                                 <rect x='-4' y={Math.min(y(candle.open), y(candle.close))} width='8' height={Math.max(1.8, Math.abs(y(candle.open) - y(candle.close)))} rx='0.7' fill={color} />
-                                {newest && has_live_price && <circle className='mw-market-insight__price-dot' cx='0' cy={y(candle.close)} r='2.4' />}
                             </g>
                         );
                     })}
                 </svg>
+                {has_live_price && latest !== undefined && (
+                    <span
+                        aria-hidden='true'
+                        className='mw-market-insight__price-dot'
+                        style={{ top: (y(latest) / 120) * 100 + '%' }}
+                    />
+                )}
             </div>
             <div className='mw-market-insight__copy'>
                 <strong>↗ {localize('Market Insight')}</strong>
                 <span>{localize('Volatility 100 Index · 5s candles')}</span>
-                <p>{isConnected && change !== null ? localize('Observed price change: {{change}}%', { change: (change >= 0 ? '+' : '') + change.toFixed(2) }) : localize('Waiting for market data…')}</p>
+                <p>
+                    {isConnected && change !== null ? (
+                        <>
+                            {localize('Observed price change')}{' '}
+                            <b dir='ltr' className={change < 0 ? 'is-negative' : undefined}>
+                                {change >= 0 ? '+' : ''}{change.toFixed(2)}%
+                            </b>
+                        </>
+                    ) : localize('Waiting for market data…')}
+                </p>
                 <small>{live.length && isConnected ? localize('Live prices · Manage your risk') : localize('Connecting to market feed')}</small>
             </div>
         </div>

@@ -265,128 +265,129 @@ const LiveDashboardSignals = observer(() => {
                     {localize('Live Trading Signals')}
                 </h2>
 
-                <span className='mw-dashboard-signals__count'>
+                <span className='mw-dashboard-signals__count' role='status'>
                     {visibleSignals.length} {visibleSignals.length === 1 ? localize('Live Market') : localize('Live Markets')}
                 </span>
             </div>
 
-            <p className='mw-dashboard-signals__status' role='status'>
-                {status === 'scanning'
-                    ? localize('Scanning 1,000 ticks across markets: {{done}}/{{total}}', progress)
-                    : status === 'connecting'
-                      ? localize('Connecting to market feed…')
-                      : status === 'error'
-                        ? localize('Market data unavailable. Reconnect or revisit Dashboard to retry.')
-                        : localize('Live markets: {{count}}', { count: visibleSignals.length })}
-            </p>
+            {status !== 'ready' && (
+                <p className='mw-dashboard-signals__status' role='status'>
+                    {status === 'scanning'
+                        ? localize('Scanning 1,000 ticks across markets: {{done}}/{{total}}', progress)
+                        : status === 'connecting'
+                          ? localize('Connecting to market feed…')
+                          : localize('Market data unavailable. Reconnect or revisit Dashboard to retry.')}
+                </p>
+            )}
 
             <div className='mw-dashboard-signals__grid'>
-                {visibleSignals.map((signal, index) => {
+                {visibleSignals.map(signal => {
                     const key = signal.symbol + signal.side;
                     const is_expanded = expanded === key;
                     return (
                         <article key={key} className='mw-dashboard-signal'>
-                            <div className='mw-dashboard-signal__top'>
-                                <span className='mw-dashboard-signal__rank'>#{index + 1}</span>
-                                <span className='mw-dashboard-signal__tag'>{signal.label}</span>
-                            </div>
-
-                            <h3>{signal.name}</h3>
-
-                            <div className='mw-dashboard-signal__frequency'>
-                                <span>{localize('Confidence')}</span>
-                                <strong>{Math.round(signal.confidence)}%</strong>
-                            </div>
-
-                            <div
-                                className='mw-dashboard-signal__track'
-                                role='meter'
-                                aria-label={localize('Confidence')}
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                                aria-valuenow={signal.confidence}
-                            >
-                                <span style={{ width: signal.confidence + '%' }} />
-                            </div>
-
-                            <div className='mw-dashboard-signal__stats'>
-                                {[
-                                    ['Even', signal.even],
-                                    ['Odd', signal.odd],
-                                    ['Over 4', signal.over],
-                                    ['Under 5', signal.under],
-                                ].map(([label, value]) => (
-                                    <div key={label}>
-                                        <span>{label}</span>
-                                        <strong>{pct(Number(value))}</strong>
-                                    </div>
-                                ))}
-                            </div>
-
-                            <button
-                                type='button'
-                                className='mw-dashboard-signal__details'
-                                aria-expanded={is_expanded}
-                                onClick={() => setExpanded(is_expanded ? null : key)}
-                            >
-                                {is_expanded
-                                    ? '▲ ' + localize('Hide details')
-                                    : '▼ ' + localize('Show details')}
-                            </button>
+                            <h3>
+                                <button
+                                    type='button'
+                                    className='mw-dashboard-signal__summary'
+                                    aria-expanded={is_expanded}
+                                    onClick={() => setExpanded(is_expanded ? null : key)}
+                                >
+                                    <span className='mw-dashboard-signal__name'>{signal.name}</span>
+                                    <span className='mw-dashboard-signal__tag' data-side={signal.side}>
+                                        {signal.label}
+                                    </span>
+                                    <span className='mw-dashboard-signal__details'>
+                                        {is_expanded ? localize('Hide details') : localize('Show details')}
+                                    </span>
+                                </button>
+                            </h3>
 
                             {is_expanded && (
-                                <div className='mw-dashboard-signal__more'>
-                                    {signal.family === 'risefall' ? (
-                                        <>
-                                            {localize('Rise: {{rise}} | Fall: {{fall}} | Ticks: {{count}}', {
-                                                rise: pct(signal.rise),
-                                                fall: pct(signal.fall),
-                                                count: signal.n,
-                                            })}
-                                        </>
-                                    ) : (
-                                        <>
-                                            {localize('Recent signal strength: {{recent}} | Ticks: {{count}}', {
-                                                recent: pct(signal.recent_frequency),
-                                                count: signal.n,
-                                            })}
-                                            {signal.family === 'overunder' && (
-                                                <div>
-                                                    {localize(
-                                                        'Entry digit: {{digit}}; next digit must be {{range}}.',
-                                                        {
-                                                            digit: signal.entryDigit,
-                                                            range:
-                                                                signal.side === 'DIGITOVER'
-                                                                    ? '5–9'
-                                                                    : '0–4',
-                                                        }
-                                                    )}
-                                                </div>
-                                            )}
-                                        </>
-                                    )}
-                                </div>
-                            )}
+                                <>
+                                    <div className='mw-dashboard-signal__frequency'>
+                                        <span>{localize('Confidence')}</span>
+                                        <strong>{Math.round(signal.confidence)}%</strong>
+                                    </div>
 
-                            <button
-                                type='button'
-                                className={
-                                    'mw-dashboard-signal__load' +
-                                    (signal.side === 'DIGITODD'
-                                        ? ' mw-dashboard-signal__load--odd'
-                                        : '')
-                                }
-                                disabled={loading || run_panel.is_stop_button_visible}
-                                onClick={() => {
-                                    setError('');
-                                    void loadSignal(signal);
-                                }}
-                            >
-                                ⚡ {loading
-                                    ? localize('Loading…')
-                                    : localize('Load {{signal}} Signal', { signal: signal.label })}
-                            </button>
+                                    <div
+                                        className='mw-dashboard-signal__track'
+                                        role='meter'
+                                        aria-label={localize('Confidence')}
+                                        aria-valuemin={0}
+                                        aria-valuemax={100}
+                                        aria-valuenow={signal.confidence}
+                                    >
+                                        <span style={{ width: signal.confidence + '%' }} />
+                                    </div>
+
+                                    <div className='mw-dashboard-signal__stats'>
+                                        {[
+                                            ['Even', signal.even],
+                                            ['Odd', signal.odd],
+                                            ['Over 4', signal.over],
+                                            ['Under 5', signal.under],
+                                        ].map(([label, value]) => (
+                                            <div key={label}>
+                                                <span>{label}</span>
+                                                <strong>{pct(Number(value))}</strong>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className='mw-dashboard-signal__more'>
+                                        {signal.family === 'risefall' ? (
+                                            <>
+                                                {localize('Rise: {{rise}} | Fall: {{fall}} | Ticks: {{count}}', {
+                                                    rise: pct(signal.rise),
+                                                    fall: pct(signal.fall),
+                                                    count: signal.n,
+                                                })}
+                                            </>
+                                        ) : (
+                                            <>
+                                                {localize('Recent signal strength: {{recent}} | Ticks: {{count}}', {
+                                                    recent: pct(signal.recent_frequency),
+                                                    count: signal.n,
+                                                })}
+                                                {signal.family === 'overunder' && (
+                                                    <div>
+                                                        {localize(
+                                                            'Entry digit: {{digit}}; next digit must be {{range}}.',
+                                                            {
+                                                                digit: signal.entryDigit,
+                                                                range:
+                                                                    signal.side === 'DIGITOVER'
+                                                                        ? '5–9'
+                                                                        : '0–4',
+                                                            }
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </>
+                                        )}
+                                    </div>
+
+                                    <button
+                                        type='button'
+                                        className={
+                                            'mw-dashboard-signal__load' +
+                                            (signal.side === 'DIGITODD'
+                                                ? ' mw-dashboard-signal__load--odd'
+                                                : '')
+                                        }
+                                        disabled={loading || run_panel.is_stop_button_visible}
+                                        onClick={() => {
+                                            setError('');
+                                            void loadSignal(signal);
+                                        }}
+                                    >
+                                        ⚡ {loading
+                                            ? localize('Loading…')
+                                            : localize('Load {{signal}} Signal', { signal: signal.label })}
+                                    </button>
+                                </>
+                            )}
                         </article>
                     );
                 })}
