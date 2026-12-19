@@ -15,6 +15,11 @@ import BotBuilderTourHandler from '../tutorials/dbot-tours/bot-builder-tour';
 import QuickStrategy1 from './quick-strategy';
 import WorkspaceWrapper from './workspace-wrapper';
 
+const MOBILE_WORKSPACE_QUERY = '(max-width: 768px)';
+const MOBILE_WORKSPACE_MIN_SCALE = 0.42;
+const MOBILE_WORKSPACE_MAX_SCALE = 0.5;
+const MOBILE_IMPORT_SETTLE_MS = 140;
+
 const BotBuilder = observer(() => {
     const { dashboard, app, run_panel, toolbar, quick_strategy, blockly_store } = useStore();
     const { active_tab, active_tour, is_preview_on_popup } = dashboard;
@@ -26,7 +31,8 @@ const BotBuilder = observer(() => {
     const { isDesktop } = useDevice();
     const is_workspace_route = useLocation().pathname === '/';
     const { onMount, onUnmount } = app;
-    const el_ref = React.useRef<HTMLInputElement | null>(null);
+    const el_ref = React.useRef<HTMLDivElement | null>(null);
+    const mobile_fit_timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // TODO: fix
     // const isMounted = useIsMounted();
@@ -41,7 +47,13 @@ const BotBuilder = observer(() => {
     // Show the desktop results column when entering the editor. The drawer
     // state is not a dependency, so it can still be collapsed by the user.
     React.useEffect(() => {
-        if (is_workspace_route && active_tab === DBOT_TABS.BOT_BUILDER && isDesktop && !is_preview_on_popup && !active_tour) {
+        if (
+            is_workspace_route &&
+            active_tab === DBOT_TABS.BOT_BUILDER &&
+            isDesktop &&
+            !is_preview_on_popup &&
+            !active_tour
+        ) {
             toggleDrawer(true);
         }
     }, [active_tab, active_tour, isDesktop, is_preview_on_popup, is_workspace_route, toggleDrawer]);
@@ -69,6 +81,118 @@ const BotBuilder = observer(() => {
             layout.style.removeProperty('--mw-builder-content-top');
         };
     }, [active_tab, blockly_store, isDesktop, is_loading, is_preview_on_popup, is_workspace_route]);
+
+    /**
+     * Imported bots used to reopen on phones at the previous large workspace
+     * scale, which hid the shell navigation and showed only one oversized block
+     * column. Settle the finished Blockly layout first, then use a compact but
+     * still readable scale and return the view to the beginning of the bot.
+     * Desktop zoom and user interaction are untouched.
+     */
+    const fitMobileWorkspace = React.useCallback(() => {
+        if (
+            isDesktop ||
+            !is_workspace_route ||
+            active_tab !== DBOT_TABS.BOT_BUILDER ||
+            is_preview_on_popup ||
+            !window.matchMedia(MOBILE_WORKSPACE_QUERY).matches
+        ) {
+            return;
+        }
+
+        const workspace = window.Blockly?.derivWorkspace as any;
+        if (!workspace) return;
+
+        if (mobile_fit_timer.current) clearTimeout(mobile_fit_timer.current);
+        mobile_fit_timer.current = setTimeout(() => {
+            requestAnimationFrame(() => {
+                window.Blockly?.svgResize?.(workspace);
+
+                // Let Blockly inspect the newly loaded bot, then clamp the
+                // result so a large strategy is not made unreadably tiny.
+                workspace.zoomToFit?.();
+                const fitted_scale = Number(workspace.scale) || MOBILE_WORKSPACE_MAX_SCALE;
+                const target_scale = Math.min(
+                    MOBILE_WORKSPACE_MAX_SCALE,
+                    Math.max(MOBILE_WORKSPACE_MIN_SCALE, fitted_scale)
+                );
+
+                if (typeof workspace.setScale === 'function') {
+                    workspace.setScale(target_scale);
+                } else if (typeof workspace.zoomCenter === 'function') {
+                    let attempts = 0;
+                    while (Number(workspace.scale) > target_scale + 0.015 && attempts < 8) {
+                        workspace.zoomCenter(-1);
+                        attempts += 1;
+                    }
+                }
+
+                window.Blockly?.svgResize?.(workspace);
+                blockly_store.setContainerSize();
+
+                // cleanUp() lays imported root blocks from the workspace
+                // origin. Returning there matches the compact first-column
+                // view in the approved phone reference while retaining normal
+                // horizontal and vertical panning.
+                requestAnimationFrame(() => workspace.scrollbar?.set(0, 0));
+            });
+        }, 70);
+    }, [active_tab, blockly_store, isDesktop, is_preview_on_popup, is_workspace_route]);
+
+    React.useEffect(() => {
+        if (
+            isDesktop ||
+            is_loading ||
+            !is_workspace_route ||
+            active_tab !== DBOT_TABS.BOT_BUILDER ||
+            is_preview_on_popup
+        ) {
+            return undefined;
+        }
+
+        const workspace = window.Blockly?.derivWorkspace;
+        if (!workspace) return undefined;
+
+        // Also runs when returning to Bot Builder with an already loaded bot.
+        fitMobileWorkspace();
+
+        let created_blocks = 0;
+        let create_burst_timer: ReturnType<typeof setTimeout> | null = null;
+        const handleWorkspaceLoad = (event: any) => {
+            const type = String(event?.type ?? '');
+
+            if (type === 'finished_loading') {
+                fitMobileWorkspace();
+                return;
+            }
+
+            // Some Blockly import paths emit a burst of create events instead
+            // of FINISHED_LOADING. A normal single block addition must never
+            // reset the user's zoom, so only a multi-block import triggers it.
+            if (type === 'create') {
+                created_blocks += Array.isArray(event?.ids) ? event.ids.length : 1;
+                if (create_burst_timer) clearTimeout(create_burst_timer);
+                create_burst_timer = setTimeout(() => {
+                    if (created_blocks >= 3) fitMobileWorkspace();
+                    created_blocks = 0;
+                }, MOBILE_IMPORT_SETTLE_MS);
+            }
+        };
+
+        workspace.addChangeListener(handleWorkspaceLoad);
+        return () => {
+            workspace.removeChangeListener(handleWorkspaceLoad);
+            if (create_burst_timer) clearTimeout(create_burst_timer);
+            if (mobile_fit_timer.current) clearTimeout(mobile_fit_timer.current);
+        };
+    }, [
+        active_tab,
+        fitMobileWorkspace,
+        isDesktop,
+        is_loading,
+        is_preview_on_popup,
+        is_workspace_route,
+    ]);
 
     React.useEffect(() => {
         const workspace = window.Blockly?.derivWorkspace;
