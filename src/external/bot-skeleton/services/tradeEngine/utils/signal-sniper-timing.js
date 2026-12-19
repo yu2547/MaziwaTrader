@@ -23,6 +23,7 @@ const fields = [
     'broker_entry_epoch_s', 'broker_exit_epoch_s', 'broker_expiry_epoch_s', 'broker_sell_transaction_epoch_s',
     'accepted_to_first_status_ms', 'accepted_to_sell_event_ms', 'accepted_to_first_lookup_ms',
     'sold_received_to_settled_ms', 'previous_settlement_to_quote_request_ms', 'advance_quote_miss',
+    'accepted_to_second_lookup_ms', 'broker_entry_gap_s',
 ];
 
 // Broker epochs are optional and generally second precision. Do not infer
@@ -68,7 +69,7 @@ export const createSignalSniperTimingRecorder = ({
         dispatch: null, firstSent: null, sent: null, accepted: null, settled: null,
         attempts: 0, buyReference: null, contractId: null,
         firstStatus: null, firstExpired: null, sellEvent: null,
-        firstLookup: null, firstLookupReply: null, lookupRequests: 0,
+        firstLookup: null, secondLookup: null, firstLookupReply: null, lookupRequests: 0,
         soldReceived: null, soldSource: null, statusUpdates: 0,
         brokerEntry: null, brokerExit: null, brokerExpiry: null, brokerSell: null,
     });
@@ -125,6 +126,8 @@ export const createSignalSniperTimingRecorder = ({
             accepted_to_first_status_ms: elapsed(trade.accepted, trade.firstStatus),
             accepted_to_sell_event_ms: elapsed(trade.accepted, trade.sellEvent),
             accepted_to_first_lookup_ms: elapsed(trade.accepted, trade.firstLookup),
+            accepted_to_second_lookup_ms: elapsed(trade.accepted, trade.secondLookup),
+            broker_entry_gap_s: elapsed(active.previousEntry, trade.brokerEntry),
             sold_received_to_settled_ms: elapsed(trade.soldReceived, trade.settled),
             previous_settlement_to_quote_request_ms: elapsed(active.previousSettled, quote?.requested),
         });
@@ -132,6 +135,7 @@ export const createSignalSniperTimingRecorder = ({
         if (status === 'settled') {
             active.previousSettled = trade.settled;
             active.previousBuy = buyTime;
+            active.previousEntry = trade.brokerEntry;
         }
     };
 
@@ -152,7 +156,7 @@ export const createSignalSniperTimingRecorder = ({
         active = {
             id: iso(now()) + '-' + ++runSerial,
             market, direction, sequence: 0, quote: null, trade: null,
-            previousBuy: null, previousSettled: null,
+            previousBuy: null, previousSettled: null, previousEntry: null,
         };
         publish();
         return active.id;
@@ -225,6 +229,7 @@ export const createSignalSniperTimingRecorder = ({
         const time = now();
         if (stage === 'lookup_requested') {
             trade.firstLookup ??= time;
+            if (trade.lookupRequests === 1) trade.secondLookup = time;
             trade.lookupRequests += 1;
         } else if (stage === 'sell_event') {
             trade.sellEvent ??= time;
