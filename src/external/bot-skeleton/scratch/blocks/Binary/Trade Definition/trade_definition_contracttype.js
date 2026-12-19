@@ -1,5 +1,7 @@
 import { localize } from '@deriv-com/translations';
 import { config } from '../../../../constants/config';
+import { getSignalSniperDirection } from '../../../../services/tradeEngine/utils/fast-bot-execution';
+import { saveWorkspaceToRecent } from '../../../../utils/local-storage';
 import { getContractTypeOptions } from '../../../shared';
 import { excludeOptionFromContextMenu, modifyContextMenu } from '../../../utils';
 
@@ -34,6 +36,34 @@ window.Blockly.Blocks.trade_definition_contracttype = {
         this.enforceLimitations();
 
         const is_load_event = /^dbot-load/.test(event.group);
+
+        // SignalSniper has only one unconditional buy. Keep its selector
+        // single-sided, and preserve a valid direction on each market refresh
+        // or when loading a legacy workspace whose TYPE_LIST was Both.
+        const direction = this.id === 'ss_contracttype' ? getSignalSniperDirection(this.workspace) : null;
+        if (direction) {
+            const is_type_refresh = event.type === window.Blockly.Events.BLOCK_CHANGE &&
+                event.name === 'TRADETYPE_LIST';
+            const is_legacy_choice = event.type === window.Blockly.Events.BLOCK_CHANGE &&
+                event.name === 'TYPE_LIST' && event.blockId === this.id &&
+                this.getFieldValue('TYPE_LIST') !== direction;
+            const is_initial_load = event.type === window.Blockly.Events.BLOCK_CREATE &&
+                event.ids?.some(id => ['ss_trade_root', 'ss_contracttype', 'ss_before', 'ss_purchase', 'ss_tradetype'].includes(id));
+            if (is_type_refresh || is_legacy_choice || is_initial_load) {
+                this.getField('TYPE_LIST').updateOptions(getContractTypeOptions('both', 'evenodd'), {
+                    event_group: event.group,
+                    default_value: direction,
+                });
+                return;
+            }
+            // A real dropdown edit is saved immediately, rather than only
+            // when Run is pressed, so leaving the builder does not lose it.
+            if (event.type === window.Blockly.Events.BLOCK_CHANGE && event.name === 'TYPE_LIST' &&
+                event.blockId === this.id && event.recordUndo && this.workspace === window.Blockly.derivWorkspace) {
+                const xml = window.Blockly.Xml.workspaceToDom(this.workspace);
+                saveWorkspaceToRecent(xml).catch(() => {});
+            }
+        }
 
         if (event.type === window.Blockly.Events.BLOCK_CHANGE) {
             if (event.name === 'TRADETYPE_LIST') {

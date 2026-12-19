@@ -16,6 +16,34 @@ const catalogue_entries = new Map([
 
 const enabled = block => block && block.disabled !== true && block.isEnabled?.() !== false;
 
+/**
+ * The catalogue SignalSniper has one unconditional purchase. Its Even/Odd
+ * contract selector is the source of truth, including after market option
+ * refreshes. Legacy workspaces saved as Both retain the actual buy direction.
+ * Customised/multi-entry strategies and other trade types are left alone.
+ */
+export const getSignalSniperDirection = workspace => {
+    const blocks = workspace?.getAllBlocks?.() ?? [];
+    const one = (type, id) => {
+        const matches = blocks.filter(block => block.type === type && enabled(block));
+        return matches.length === 1 && matches[0].id === id ? matches[0] : null;
+    };
+    const root = one('trade_definition', 'ss_trade_root');
+    const type = one('trade_definition_tradetype', 'ss_tradetype');
+    const contract = one('trade_definition_contracttype', 'ss_contracttype');
+    const before = one('before_purchase', 'ss_before');
+    const buy = one('purchase', 'ss_purchase');
+    if (!root || !type || !contract || !before || !buy ||
+        type.getFieldValue?.('TRADETYPE_LIST') !== 'evenodd' ||
+        before.getInputTargetBlock?.('BEFOREPURCHASE_STACK') !== buy || buy.getNextBlock?.()) return null;
+
+    const selected = contract.getFieldValue?.('TYPE_LIST');
+    const legacy = buy.getFieldValue?.('PURCHASE_LIST');
+    const directions = ['DIGITEVEN', 'DIGITODD'];
+    if (directions.includes(selected)) return selected;
+    return directions.includes(legacy) ? legacy : 'DIGITEVEN';
+};
+
 export const getFastBotPurchaseType = (workspace, options, trade_options) => {
     const blocks = workspace?.getAllBlocks?.() ?? [];
     const roots = blocks.filter(block => block.type === 'trade_definition' && enabled(block));
@@ -33,7 +61,9 @@ export const getFastBotPurchaseType = (workspace, options, trade_options) => {
     const symbol = options?.symbol ?? '';
     const buy = entries[0].getInputTargetBlock?.('BEFOREPURCHASE_STACK');
     if (!enabled(buy) || buy.id !== identity[1] || buy.type !== 'purchase' || buy.getNextBlock?.()) return null;
-    const purchase_type = buy.getFieldValue?.('PURCHASE_LIST');
+    const purchase_type = roots[0].id === 'ss_trade_root'
+        ? (getSignalSniperDirection(workspace) ?? buy.getFieldValue?.('PURCHASE_LIST'))
+        : buy.getFieldValue?.('PURCHASE_LIST');
     if (!options?.contractTypes?.includes(purchase_type)) return null;
 
     if (uses_selected_contract) {
