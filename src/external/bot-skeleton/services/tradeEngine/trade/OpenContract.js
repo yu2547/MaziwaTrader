@@ -6,7 +6,7 @@ import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { contract as broadcastContract, contractStatus } from '../utils/broadcast';
 import { isSlowExecution } from '../utils/run-pacing';
-import { cancelEarlySettlementCheck, isSignalSniperFastExecution, scheduleEarlySettlementCheck } from '../utils/fast-bot-execution';
+import { cancelEarlySettlementCheck, scheduleEarlySettlementCheck } from '../utils/fast-bot-execution';
 import { markTiming, recordSignalSniperSettlement, reportTiming } from '../utils/run-timing';
 import { openContractReceived, sell } from './state/actions';
 
@@ -64,13 +64,9 @@ export default Engine =>
             this.last_contract_update_at = Date.now();
             this.setContractFlags(contract);
 
-            // Align the one-shot read to the first expiry notification. An expired
-            // contract is still open until the broker returns a sold result.
-            if (this.isExpired && !this.isSold && !this.sniperExpirySeen &&
-                this.early_settlement_timer != null && this.early_settlement_delay === 1100 &&
-                isSignalSniperFastExecution(this) && !isSlowExecution()) {
-                this.sniperExpirySeen = true;
-                scheduleEarlySettlementCheck(this, api_base, 950);
+            // Expiry is only a scheduling hint. Only a sold status settles the contract.
+            if (this.isExpired && !this.isSold && this.early_settlement_on_expiry && !isSlowExecution()) {
+                this.early_settlement_on_expiry();
             }
 
             this.data.contract = contract;
@@ -197,7 +193,6 @@ export default Engine =>
             };
 
             schedule(CONTRACT_SILENCE_MS);
-            this.sniperExpirySeen = false;
             scheduleEarlySettlementCheck(this, api_base);
         }
 
@@ -228,9 +223,11 @@ export default Engine =>
                 timer = setTimeout(resolve, CONTRACT_QUERY_TIMEOUT_MS);
             });
             recordSignalSniperSettlement('lookup_requested', contract_id);
-            const request = Promise.resolve(api.send({ proposal_open_contract: 1, contract_id })).then(response =>
-                this.onOpenContract(response?.proposal_open_contract, 'lookup_promise')
-            );
+            const request = Promise.resolve(api.send({ proposal_open_contract: 1, contract_id })).then(response => {
+                const contract = response?.proposal_open_contract;
+                this.onOpenContract(contract, 'lookup_promise');
+                return contract;
+            });
 
             return Promise.race([request, timeout])
                 .catch(error => {

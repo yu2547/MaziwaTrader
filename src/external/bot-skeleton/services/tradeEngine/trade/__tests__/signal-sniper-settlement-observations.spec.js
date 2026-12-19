@@ -34,6 +34,8 @@ describe('SignalSniper settlement observations', () => {
         const [row] = recorder.getRows();
         expect(row.accepted_to_first_status_ms).toBe(100);
         expect(row.accepted_to_first_lookup_ms).toBe(1100);
+        expect(row.accepted_to_second_lookup_ms).toBe(1600);
+        expect(row.broker_entry_gap_s).toBe(null);
         expect(row.accepted_to_sell_event_ms).toBe(1400);
         expect(row.lookup_requests_before_settlement).toBe(2);
         expect(row.contract_status_updates).toBe(3);
@@ -70,6 +72,27 @@ describe('SignalSniper settlement observations', () => {
         expect(second.broker_entry_epoch_s).toBe(1700000001);
         expect(second.broker_exit_epoch_s).toBe(1700000002);
         expect(second.previous_settlement_to_quote_request_ms).toBe(49);
+    });
+
+    it('keeps broker tick gaps separate from client sends and resets on missing data or a new run', () => {
+        const { recorder, buy, observe, settle } = setup();
+        const start = () => recorder.start({ market: '1HZ25V', direction: 'DIGITEVEN' });
+        start();
+        [1700000001, 1700000004, undefined, 1700000010, 1700000013].forEach((epoch, i) => {
+            if (i === 4) start();
+            const id = 200 + i;
+            buy(id, i * 2500);
+            observe(i * 2500 + 500, 'contract_status', id, { is_sold: 1, entry_tick_time: epoch }, 'socket_status');
+            settle(i * 2500 + 501);
+        });
+        const rows = recorder.getRows();
+        expect(rows[1].previous_buy_to_buy_ms).toBe(2500);
+        expect(rows[1].accepted_to_second_lookup_ms).toBe(null);
+        expect(rows[1].broker_entry_gap_s).toBe(3);
+        expect(rows[2].broker_entry_gap_s).toBe(null);
+        expect(rows[3].broker_entry_gap_s).toBe(null);
+        expect(rows[4].broker_entry_gap_s).toBe(null);
+        expect(timingRowsToCsv(rows).includes('broker_entry_gap_s')).toBe(true);
     });
 
     it('never marks a trade settled just because an expired or sell event was observed', () => {

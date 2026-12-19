@@ -97,6 +97,85 @@ describe('SignalSniper bounded settlement recovery', () => {
         engine.expectedContractId = id => engine.contractId === id;
     });
     afterEach(() => jest.useRealTimers());
+    it('an expiry at 900 ms keeps the 1100 ms read and advances only the open-contract follow-up', async () => {
+        engine.queryOpenContract = jest.fn(async () => ({ contract_id: '123', is_sold: 0 }));
+        scheduleEarlySettlementCheck(engine, session);
+        jest.advanceTimersByTime(900);
+        engine.early_settlement_on_expiry();
+        expect(engine.early_settlement_on_expiry).toBeNull();
+        jest.advanceTimersByTime(199);
+        expect(engine.queryOpenContract).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1);
+        expect(engine.queryOpenContract).toHaveBeenCalledTimes(1);
+        // A reply 380 ms later leaves 370 ms to the expiry-based deadline.
+        jest.advanceTimersByTime(380);
+        await Promise.resolve();
+        jest.advanceTimersByTime(369);
+        expect(engine.queryOpenContract).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(1);
+        expect(engine.queryOpenContract).toHaveBeenCalledTimes(2);
+        jest.advanceTimersByTime(10000);
+        expect(engine.queryOpenContract).toHaveBeenCalledTimes(2);
+    });
+    it('can still bring the first read forward for an early expiry', () => {
+        scheduleEarlySettlementCheck(engine, session);
+        jest.advanceTimersByTime(50);
+        engine.early_settlement_on_expiry();
+        jest.advanceTimersByTime(949);
+        expect(engine.queryOpenContract).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1);
+        expect(engine.queryOpenContract).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(100);
+        expect(engine.queryOpenContract).toHaveBeenCalledTimes(1);
+    });
+    it('waits for the first open reply even when the expiry deadline has passed', async () => {
+        let finish;
+        engine.queryOpenContract = jest.fn(() => new Promise(resolve => { finish = resolve; }));
+        scheduleEarlySettlementCheck(engine, session);
+        jest.advanceTimersByTime(400);
+        engine.early_settlement_on_expiry();
+        jest.advanceTimersByTime(1100);
+        expect(engine.queryOpenContract).toHaveBeenCalledTimes(1);
+        finish({ contract_id: '123', is_sold: false });
+        await Promise.resolve();
+        jest.advanceTimersByTime(1);
+        expect(engine.queryOpenContract).toHaveBeenCalledTimes(2);
+    });
+    it.each([undefined, { contract_id: '456', is_sold: 0 }, { contract_id: '123' }])(
+        'keeps the normal retry delay for a missing or unrelated reply %s', async reply => {
+            engine.queryOpenContract = jest.fn(async () => reply);
+            scheduleEarlySettlementCheck(engine, session);
+            jest.advanceTimersByTime(400);
+            engine.early_settlement_on_expiry();
+            jest.advanceTimersByTime(700);
+            await Promise.resolve();
+            jest.advanceTimersByTime(649);
+            expect(engine.queryOpenContract).toHaveBeenCalledTimes(1);
+            jest.advanceTimersByTime(1);
+            expect(engine.queryOpenContract).toHaveBeenCalledTimes(2);
+        }
+    );
+    it('a sell or stop invalidates both deadlines and any pending open response', async () => {
+        engine.queryOpenContract = jest.fn(async () => ({ contract_id: '123', is_sold: 0 }));
+        scheduleEarlySettlementCheck(engine, session);
+        jest.advanceTimersByTime(500);
+        engine.early_settlement_on_expiry();
+        jest.advanceTimersByTime(600);
+        cancelEarlySettlementCheck(engine);
+        await Promise.resolve();
+        jest.advanceTimersByTime(10000);
+        expect(engine.queryOpenContract).toHaveBeenCalledTimes(1);
+        expect(engine.early_settlement_on_expiry).toBeNull();
+    });
+    it.each([2100, 1350, 2350])('leaves the %s ms path unchanged', delay => {
+        engine.early_settlement_delay = delay;
+        scheduleEarlySettlementCheck(engine, session);
+        expect(engine.early_settlement_on_expiry).toBeNull();
+        jest.advanceTimersByTime(delay - 1);
+        expect(engine.queryOpenContract).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1);
+        expect(engine.queryOpenContract).toHaveBeenCalledTimes(1);
+    });
     it('has at most two serial reads of the still-open exact contract', async () => {
         scheduleEarlySettlementCheck(engine, session);
         jest.advanceTimersByTime(1099);

@@ -114,6 +114,8 @@ export const getFastBotPurchaseType = (workspace, options, trade_options) => {
  */
 const SIGNAL_SNIPER_SETTLEMENT_1S_MS = 1100;
 const SIGNAL_SNIPER_SETTLEMENT_2S_MS = 2100;
+const SIGNAL_SNIPER_EXPIRY_CHECK_MS = 950;
+const SETTLEMENT_RECHECK_MS = 650;
 
 export const getSignalSniperSettlementDelay = (workspace, options, fast_purchase_type) => {
     if (!['DIGITEVEN', 'DIGITODD'].includes(fast_purchase_type)) return null;
@@ -165,13 +167,14 @@ export const cancelEarlySettlementCheck = engine => {
     // Invalidate a read already in flight too; an old completion must not
     // schedule another timer after a sell notification, stop or new contract.
     engine.early_settlement_generation = (engine.early_settlement_generation ?? 0) + 1;
+    engine.early_settlement_on_expiry = null;
     if (engine.early_settlement_timer != null) {
         clearTimeout(engine.early_settlement_timer);
         engine.early_settlement_timer = null;
     }
 };
 
-export const scheduleEarlySettlementCheck = (engine, api, delay = engine.early_settlement_delay) => {
+export const scheduleEarlySettlementCheck = (engine, api) => {
     cancelEarlySettlementCheck(engine);
     const contract_id = engine.contractId;
     if (!engine.early_settlement_delay || !contract_id) return;
@@ -182,9 +185,12 @@ export const scheduleEarlySettlementCheck = (engine, api, delay = engine.early_s
         !api.is_stopping && api.is_authorized;
     if (!can_read()) return;
     const sniper = isSignalSniperFastExecution(engine);
+    const delay = engine.early_settlement_delay;
+    let recheckAt = null;
 
-    engine.early_settlement_timer = setTimeout(() => {
+    const firstCheck = () => {
         engine.early_settlement_timer = null;
+        engine.early_settlement_on_expiry = null;
         if (!can_read()) return;
         if (!sniper) {
             engine.queryOpenContract(contract_id);
@@ -195,17 +201,41 @@ export const scheduleEarlySettlementCheck = (engine, api, delay = engine.early_s
         let read;
         try { read = engine.queryOpenContract(contract_id); }
         catch { return; }
-        Promise.resolve(read).then(() => {
+        Promise.resolve(read).then(contract => {
             if (!can_read()) return;
+            // Only accelerate the existing follow-up for an explicit, matching
+            // open reply. Keep the ordinary delay for errors and missing replies.
+            const confirmedOpen = (contract?.is_sold === 0 || contract?.is_sold === false) &&
+                engine.expectedContractId(contract.contract_id);
+            const wait = confirmedOpen && recheckAt !== null
+                ? Math.min(SETTLEMENT_RECHECK_MS, Math.max(0, recheckAt - performance.now()))
+                : SETTLEMENT_RECHECK_MS;
             engine.early_settlement_timer = setTimeout(() => {
                 engine.early_settlement_timer = null;
                 if (can_read()) {
                     try { Promise.resolve(engine.queryOpenContract(contract_id)).catch(() => {}); }
                     catch { /* existing watchdog still monitors this contract */ }
                 }
-            }, 650);
+            }, wait);
         }).catch(() => { /* existing watchdog still monitors this contract */ });
-    }, delay);
+    };
+
+    if (sniper && delay === SIGNAL_SNIPER_SETTLEMENT_1S_MS) {
+        // Keep whichever first deadline is earlier. A later expiry-based
+        // deadline can bring forward the second read, never postpone the first.
+        const firstDue = performance.now() + delay;
+        engine.early_settlement_on_expiry = () => {
+            engine.early_settlement_on_expiry = null;
+            const expiryDue = performance.now() + SIGNAL_SNIPER_EXPIRY_CHECK_MS;
+            if (expiryDue < firstDue) {
+                clearTimeout(engine.early_settlement_timer);
+                engine.early_settlement_timer = setTimeout(firstCheck, SIGNAL_SNIPER_EXPIRY_CHECK_MS);
+            } else {
+                recheckAt = expiryDue;
+            }
+        };
+    }
+    engine.early_settlement_timer = setTimeout(firstCheck, delay);
 };
 
 /** First watch after a new trade cycle only; never spin on an already-ready state. */
