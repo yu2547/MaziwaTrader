@@ -2,6 +2,7 @@ import { save_types } from '../constants';
 import { config } from '../constants/config';
 import { api_base } from '../services/api/api-base';
 import ApiHelpers from '../services/api/api-helpers';
+import { getSignalSniperDirection } from '../services/tradeEngine/utils/fast-bot-execution';
 import Interpreter from '../services/tradeEngine/utils/interpreter';
 import { compareXml, observer as globalObserver } from '../utils';
 import { getSavedWorkspaces, saveWorkspaceToRecent } from '../utils/local-storage';
@@ -287,6 +288,11 @@ class DBot {
      * @param {Object} limitations Optional limitations (legacy argument)
      */
     generateCode(limitations = {}) {
+        // The catalogue SignalSniper has no tick-analysis entry condition.
+        // Avoid the interpreter's asynchronous getLastTick call when there
+        // are no registered tick-analysis callbacks; actual tick-dependent
+        // strategies retain their existing path.
+        const is_signal_sniper = Boolean(getSignalSniperDirection(this.workspace));
         return `
             var BinaryBotPrivateInit;
             var BinaryBotPrivateStart;
@@ -316,6 +322,7 @@ class DBot {
                 return false;
             }
             function BinaryBotPrivateTickAnalysis() {
+                ${is_signal_sniper ? 'if (BinaryBotPrivateTickAnalysisList.length === 0) return;' : ''}
                 var currentTickTime = Bot.getLastTick(true);
                 while (currentTickTime === 'MarketIsClosed') {
                     sleep(5);
