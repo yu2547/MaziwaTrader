@@ -71,6 +71,14 @@ export const markTiming = stage => {
     marks[stage] = performance.now();
 };
 
+// Read-only instrumentation: no requests, timers, state transitions or
+// credentials. Non-SignalSniper runs ignore every observation.
+export const recordSignalSniperSettlement = (stage, contractId, details, source) => {
+    try {
+        if (signalSniperTiming.getRunId()) signalSniperTiming.observeSettlement(stage, contractId, details, source);
+    } catch { /* telemetry must never affect the engine */ }
+};
+
 const gap = (from, to) => {
     const a = marks[from];
     const b = marks[to];
