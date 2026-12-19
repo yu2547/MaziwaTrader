@@ -17,7 +17,21 @@ const fields = [
     'previous_settlement_to_buy_ms', 'previous_buy_to_buy_ms',
     'first_attempt_to_accepted_ms', 'elapsed_before_stop_ms',
     'quote_before_previous_settlement',
+    'first_contract_status_utc', 'first_expired_status_utc', 'sell_event_before_settlement_utc',
+    'first_lookup_requested_utc', 'first_lookup_reply_utc', 'lookup_requests_before_settlement',
+    'sold_status_received_utc', 'sold_status_source', 'contract_status_updates',
+    'broker_entry_epoch_s', 'broker_exit_epoch_s', 'broker_expiry_epoch_s', 'broker_sell_transaction_epoch_s',
+    'accepted_to_first_status_ms', 'accepted_to_sell_event_ms', 'accepted_to_first_lookup_ms',
+    'sold_received_to_settled_ms', 'previous_settlement_to_quote_request_ms',
 ];
+
+// Broker epochs are optional and generally second precision. Do not infer
+// an expiry or compare them to the browser clock as exact network latency.
+const brokerEpoch = value => {
+    if (typeof value !== 'number' && typeof value !== 'string') return null;
+    const number = Number(value);
+    return Number.isSafeInteger(number) && number > 0 ? number : null;
+};
 
 const csvCell = value => {
     if (value == null) return '';
@@ -53,6 +67,10 @@ export const createSignalSniperTimingRecorder = ({
         quote: active.quote ? { ...active.quote } : null,
         dispatch: null, firstSent: null, sent: null, accepted: null, settled: null,
         attempts: 0, buyReference: null, contractId: null,
+        firstStatus: null, firstExpired: null, sellEvent: null,
+        firstLookup: null, firstLookupReply: null, lookupRequests: 0,
+        soldReceived: null, soldSource: null, statusUpdates: 0,
+        brokerEntry: null, brokerExit: null, brokerExpiry: null, brokerSell: null,
     });
 
     const append = (trade, status, stopped = null) => {
@@ -89,6 +107,24 @@ export const createSignalSniperTimingRecorder = ({
             elapsed_before_stop_ms: elapsed(start, stopped),
             quote_before_previous_settlement: Number.isFinite(quote?.ready) && Number.isFinite(active.previousSettled)
                 ? quote.ready < active.previousSettled : null,
+            first_contract_status_utc: iso(trade.firstStatus),
+            first_expired_status_utc: iso(trade.firstExpired),
+            sell_event_before_settlement_utc: iso(trade.sellEvent),
+            first_lookup_requested_utc: iso(trade.firstLookup),
+            first_lookup_reply_utc: iso(trade.firstLookupReply),
+            lookup_requests_before_settlement: trade.lookupRequests,
+            sold_status_received_utc: iso(trade.soldReceived),
+            sold_status_source: trade.soldSource,
+            contract_status_updates: trade.statusUpdates,
+            broker_entry_epoch_s: trade.brokerEntry,
+            broker_exit_epoch_s: trade.brokerExit,
+            broker_expiry_epoch_s: trade.brokerExpiry,
+            broker_sell_transaction_epoch_s: trade.brokerSell,
+            accepted_to_first_status_ms: elapsed(trade.accepted, trade.firstStatus),
+            accepted_to_sell_event_ms: elapsed(trade.accepted, trade.sellEvent),
+            accepted_to_first_lookup_ms: elapsed(trade.accepted, trade.firstLookup),
+            sold_received_to_settled_ms: elapsed(trade.soldReceived, trade.settled),
+            previous_settlement_to_quote_request_ms: elapsed(active.previousSettled, quote?.requested),
         });
         if (rows.length > maxRows) rows.splice(0, rows.length - maxRows);
         if (status === 'settled') {
@@ -169,6 +205,42 @@ export const createSignalSniperTimingRecorder = ({
         }
     };
 
+    // Observe only the accepted contract ID. Old socket replies, late sell
+    // notifications and unrelated account trades never bleed into the next row.
+    // Capture before reporting settlement; a blank sell event means it was not
+    // observed before the final row, not that the broker never sent one.
+    const observeSettlement = (stage, contractId, details = {}, source = null) => {
+        const trade = active?.trade;
+        if (!trade || trade.accepted == null || trade.contractId == null ||
+            contractId == null || String(trade.contractId) !== String(contractId) || trade.settled != null) return;
+        const time = now();
+        if (stage === 'lookup_requested') {
+            trade.firstLookup ??= time;
+            trade.lookupRequests += 1;
+        } else if (stage === 'sell_event') {
+            trade.sellEvent ??= time;
+            trade.brokerSell ??= brokerEpoch(details.transaction_time);
+        } else if (stage === 'contract_status') {
+            trade.firstStatus ??= time;
+            trade.statusUpdates += 1;
+            if (source === 'socket_lookup_reply' || source === 'lookup_promise') trade.firstLookupReply ??= time;
+            if (details.is_expired) trade.firstExpired ??= time;
+            trade.brokerEntry ??= brokerEpoch(details.entry_spot_time ?? details.entry_tick_time);
+            // An interim message may contain a provisional spot. Only a
+            // broker-expired or sold status can provide the final exit time.
+            if (details.is_expired || details.is_sold) {
+                const exit = brokerEpoch(details.exit_spot_time ?? details.exit_tick_time);
+                if (exit != null) trade.brokerExit = exit;
+            }
+            const expiry = brokerEpoch(details.date_expiry);
+            if (expiry != null) trade.brokerExpiry = expiry;
+            if (details.is_sold && trade.soldReceived == null) {
+                trade.soldReceived = time;
+                trade.soldSource = source;
+            }
+        }
+    };
+
     const report = () => {
         if (!active?.trade || active.trade.settled == null) return;
         append(active.trade, 'settled');
@@ -176,7 +248,7 @@ export const createSignalSniperTimingRecorder = ({
     };
 
     return {
-        start, stop, mark, purchaseStatus, report,
+        start, stop, mark, purchaseStatus, observeSettlement, report,
         getRunId: () => active?.id ?? null,
         getRows: () => rows.slice(),
         getSnapshot: () => snapshot,
