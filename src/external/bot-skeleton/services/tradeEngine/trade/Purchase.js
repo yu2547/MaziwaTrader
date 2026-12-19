@@ -4,6 +4,8 @@ import { LogTypes, MessageTypes } from '../../../constants/messages';
 import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { contractStatus, info, log } from '../utils/broadcast';
+import { isSignalSniperFastExecution } from '../utils/fast-bot-execution';
+import { submitSignalSniperPurchase } from '../utils/signal-sniper-purchase';
 import { doUntilDone, getUUID, recoverFromError, tradeOptionToBuy } from '../utils/helpers';
 import { canPurchase, markPurchased } from '../utils/run-pacing';
 import { markTiming } from '../utils/run-timing';
@@ -37,6 +39,8 @@ export default Engine =>
             if (!canPurchase() || (this.fast_bot_purchase_type && (this.$scope?.stopped || api_base.is_stopping || !api_base.is_authorized))) {
                 return Promise.resolve();
             }
+
+            if (isSignalSniperFastExecution(this) && this.signal_sniper_buy_pending) return Promise.resolve();
 
             // Virtual Hook: while it is watching, this contract is scored on
             // paper and no `buy` is sent. Returning to the before-purchase
@@ -102,6 +106,9 @@ export default Engine =>
                     data: askPrice,
                 });
 
+                if (isSignalSniperFastExecution(this)) {
+                    return this.purchaseSignalSniper({ buy: id, price: askPrice }, contract_type, onSuccess, true);
+                }
                 if (!this.options.timeMachineEnabled) {
                     return doUntilDone(action).then(onSuccess);
                 }
@@ -138,6 +145,9 @@ export default Engine =>
                 data: this.tradeOptions.amount,
             });
 
+            if (isSignalSniperFastExecution(this)) {
+                return this.purchaseSignalSniper(trade_option, contract_type, onSuccess, false);
+            }
             if (!this.options.timeMachineEnabled) {
                 return doUntilDone(action).then(onSuccess);
             }
@@ -160,6 +170,46 @@ export default Engine =>
                 this.delay_index++
             ).then(onSuccess);
         }
+        purchaseSignalSniper(initialRequest, contract_type, onSuccess, hasQuote) {
+            const api = api_base.api;
+            const options = this.tradeOptions;
+            const templates = this.proposal_templates;
+            const template = hasQuote && templates?.find(item => item.contract_type === contract_type);
+            const reference = this.getPurchaseReference();
+            const mayPurchase = () => api && api === api_base.api && api_base.is_authorized &&
+                !api_base.is_stopping && !this.$scope?.stopped && !this.contractId && canPurchase() &&
+                this.store.getState().scope === BEFORE_PURCHASE &&
+                isSignalSniperFastExecution(this) && this.fast_bot_purchase_type === contract_type &&
+                this.tradeOptions === options &&
+                (!hasQuote || this.getPurchaseReference() === reference);
+            const refreshQuote = template ? async () => {
+                const reply = await api.send(template);
+                const echo = reply?.echo_req;
+                // Only a correlated quote for the same exact market, side,
+                // stake and duration is eligible for the single replacement buy.
+                if (reply?.error || !echo || echo.contract_type !== template.contract_type ||
+                    Number(echo.amount) !== Number(template.amount) || echo.basis !== template.basis ||
+                    echo.currency !== template.currency ||
+                    Number(echo.duration) !== Number(template.duration) || echo.duration_unit !== template.duration_unit ||
+                    (echo.underlying_symbol ?? echo.symbol) !== (template.underlying_symbol ?? template.symbol)) {
+                    throw new Error('Mismatched replacement quote');
+                }
+                return reply.proposal;
+            } : null;
+            this.signal_sniper_buy_pending = true;
+            return submitSignalSniperPurchase({
+                initialRequest,
+                send: request => api.send(request),
+                refreshQuote,
+                mayPurchase,
+                onAttempt: () => markTiming('buy_sent'),
+            }).then(response => {
+                if (response) onSuccess(response);
+            }).finally(() => {
+                this.signal_sniper_buy_pending = false;
+            });
+        }
+
         /**
          * Scores one paper contract off the live tick stream, then hands the
          * bot back to the before-purchase scope so the next tick is
