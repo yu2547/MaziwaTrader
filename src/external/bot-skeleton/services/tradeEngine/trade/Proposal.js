@@ -96,7 +96,7 @@ export default Engine =>
 
         prepareChangedStakeQuotes() {
             this.sniperQuotes = null;
-            if (!this.contractId || !warmEligible(this) || !accountKey() || this.sniperWarmDisabled) return;
+            if (!this.contractId || !warmEligible(this) || !accountKey() || performance.now() < (this.sniperResumeAt ?? 0)) return;
             const [template] = this.proposal_templates;
             const stake = Number(template.amount);
             if (!Number.isFinite(stake) || stake <= 0) return;
@@ -114,10 +114,23 @@ export default Engine =>
                 if (amount === stake || !Number.isFinite(amount)) continue;
                 const reference = warmPrefix + getUUID();
                 const request = { ...template, amount, passthrough: { ...template.passthrough, purchase_reference: reference } };
+                // Never inherit a transport-assigned id from the ordinary request.
+                delete request.req_id;
                 const key = priceKey(request);
                 const requested = performance.now();
-                const disable = () => {
-                    if (this.sniperQuotes === batch) this.sniperWarmDisabled = true;
+                const failed = error => {
+                    if (this.sniperQuotes !== batch) return;
+                    const code = error?.error?.code ?? error?.code;
+                    batch.failure = code === 'RateLimit' ? 'rate_limit' : 'invalid_or_failed';
+                    // A rejected alternate price must not disable all later cycles.
+                    // Back off speculative traffic on throttling or repeated failures.
+                    if (code === 'RateLimit' || this.sniperFailedBatches >= 2) {
+                        this.sniperResumeAt = performance.now() + 30000;
+                    }
+                    if (!batch.counted) {
+                        batch.counted = true;
+                        this.sniperFailedBatches = (this.sniperFailedBatches ?? 0) + 1;
+                    }
                 };
                 try {
                     Promise.resolve(api.send(request)).then(reply => {
@@ -131,12 +144,13 @@ export default Engine =>
                             Number(echo.duration) !== Number(template.duration) ||
                             (echo.underlying_symbol ?? echo.symbol) !== (template.underlying_symbol ?? template.symbol) ||
                             Number(echo.amount) !== amount || Number(quote.ask_price) !== amount) {
-                            disable();
+                            failed(reply);
                             return;
                         }
+                        if (!batch.counted) this.sniperFailedBatches = 0;
                         batch.prices.set(key, { id: quote.id, ask_price: quote.ask_price, requested, ready: performance.now() });
-                    }).catch(disable);
-                } catch { disable(); break; }
+                    }).catch(failed);
+                } catch (error) { failed(error); break; }
             }
         }
 
@@ -149,7 +163,10 @@ export default Engine =>
             const [template] = this.proposal_templates;
             const price = batch.prices.get(priceKey(template));
             // Never wait for a speculative reply or carry it across cycles.
-            if (!price || performance.now() - price.requested > 4000) return false;
+            if (!price || performance.now() - price.requested > 4000) {
+                markTiming('advance_miss', { reason: price ? 'stale' : batch.failure ?? 'missing_or_pending' });
+                return false;
+            }
             this.clearProposalWatchdog();
             this.store.dispatch(clearProposals());
             this.data.proposals = [{ id: price.id, ask_price: price.ask_price, ...template.passthrough }];

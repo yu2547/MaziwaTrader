@@ -50,7 +50,9 @@ const clone = (function () {
      *    should be cloned as well. Non-enumerable properties on the prototype
      *    chain will be ignored. (optional - false by default)
      */
-    function clone(parent, circular, depth, prototype, includeNonEnumerable) {
+    function clone(parent, circular, depth, prototype, includeNonEnumerable, indexed = false) {
+        // Opt-in identity index for large interpreter snapshots with shared nodes.
+        const copies = indexed ? new WeakMap() : null;
         if (typeof circular === 'object') {
             depth = circular.depth;
             prototype = circular.prototype;
@@ -80,6 +82,7 @@ const clone = (function () {
                 return parent;
             }
 
+            if (copies && circular && copies.has(parent)) return copies.get(parent);
             if (_instanceof(parent, nativeMap)) {
                 child = new nativeMap();
             } else if (_instanceof(parent, nativeSet)) {
@@ -122,7 +125,9 @@ const clone = (function () {
                 proto = prototype;
             }
 
-            if (circular) {
+            if (circular && copies) {
+                copies.set(parent, child);
+            } else if (circular) {
                 const index = allParents.indexOf(parent);
 
                 if (index != -1) {
@@ -150,7 +155,7 @@ const clone = (function () {
                 const attrs = Object.getOwnPropertyDescriptor(parent, i);
                 if (attrs) {
                     // https://github.com/pvorb/clone/issues/58
-                    if (Object.keys(parent).indexOf(i) < 0) {
+                    if (indexed ? !attrs.enumerable : Object.keys(parent).indexOf(i) < 0) {
                         continue;
                     }
 

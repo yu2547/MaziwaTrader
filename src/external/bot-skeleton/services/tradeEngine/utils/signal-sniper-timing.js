@@ -22,7 +22,7 @@ const fields = [
     'sold_status_received_utc', 'sold_status_source', 'contract_status_updates',
     'broker_entry_epoch_s', 'broker_exit_epoch_s', 'broker_expiry_epoch_s', 'broker_sell_transaction_epoch_s',
     'accepted_to_first_status_ms', 'accepted_to_sell_event_ms', 'accepted_to_first_lookup_ms',
-    'sold_received_to_settled_ms', 'previous_settlement_to_quote_request_ms',
+    'sold_received_to_settled_ms', 'previous_settlement_to_quote_request_ms', 'advance_quote_miss',
 ];
 
 // Broker epochs are optional and generally second precision. Do not infer
@@ -106,6 +106,7 @@ export const createSignalSniperTimingRecorder = ({
             first_attempt_to_accepted_ms: elapsed(trade.firstSent ?? trade.dispatch, trade.accepted),
             elapsed_before_stop_ms: elapsed(start, stopped),
             changed_stake_quote_used: Boolean(quote?.changedStake),
+            advance_quote_miss: quote?.miss ?? '',
             quote_before_previous_settlement: Number.isFinite(quote?.ready) && Number.isFinite(active.previousSettled)
                 ? quote.ready < active.previousSettled : null,
             first_contract_status_utc: iso(trade.firstStatus),
@@ -164,10 +165,14 @@ export const createSignalSniperTimingRecorder = ({
             case 'changed_stake_quote':
                 active.quote = { requested: timing.requested, ready: timing.ready, changedStake: true };
                 break;
+            case 'advance_miss':
+                active.advanceMiss = timing.reason;
+                break;
             case 'proposals_requested':
                 // This may be preparing the next quote during the current
                 // contract. Do not overwrite the active trade's frozen quote.
-                active.quote = { requested: time, ready: null };
+                active.quote = { requested: time, ready: null, miss: active.advanceMiss };
+                active.advanceMiss = null;
                 break;
             case 'proposals_ready':
                 // checkProposalReady may repeat on subsequent ticks. Record

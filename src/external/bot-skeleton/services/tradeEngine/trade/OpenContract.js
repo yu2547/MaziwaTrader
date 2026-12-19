@@ -5,7 +5,8 @@ import { MessageTypes } from '../../../constants/messages';
 import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { contract as broadcastContract, contractStatus } from '../utils/broadcast';
-import { cancelEarlySettlementCheck, scheduleEarlySettlementCheck } from '../utils/fast-bot-execution';
+import { isSlowExecution } from '../utils/run-pacing';
+import { cancelEarlySettlementCheck, isSignalSniperFastExecution, scheduleEarlySettlementCheck } from '../utils/fast-bot-execution';
 import { markTiming, recordSignalSniperSettlement, reportTiming } from '../utils/run-timing';
 import { openContractReceived, sell } from './state/actions';
 
@@ -62,6 +63,15 @@ export default Engine =>
             recordSignalSniperSettlement('contract_status', contract.contract_id, contract, source);
             this.last_contract_update_at = Date.now();
             this.setContractFlags(contract);
+
+            // Align the one-shot read to the first expiry notification. An expired
+            // contract is still open until the broker returns a sold result.
+            if (this.isExpired && !this.isSold && !this.sniperExpirySeen &&
+                this.early_settlement_timer != null && this.early_settlement_delay === 1100 &&
+                isSignalSniperFastExecution(this) && !isSlowExecution()) {
+                this.sniperExpirySeen = true;
+                scheduleEarlySettlementCheck(this, api_base, 950);
+            }
 
             this.data.contract = contract;
 
@@ -187,6 +197,7 @@ export default Engine =>
             };
 
             schedule(CONTRACT_SILENCE_MS);
+            this.sniperExpirySeen = false;
             scheduleEarlySettlementCheck(this, api_base);
         }
 
