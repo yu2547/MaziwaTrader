@@ -93,6 +93,8 @@ export default Engine =>
 
             if (this.is_proposal_subscription_required) {
                 const { id, askPrice } = this.selectProposal(contract_type);
+                const limitError = this.signal_sniper_loss_guard?.beforeBuy(askPrice, this.tradeOptions.basis, this.tradeOptions.currency);
+                if (limitError) return Promise.reject(Object.assign(new Error(limitError), { code: 'ContractCreationFailure' }));
 
                 const action = () => {
                     markTiming('buy_sent');
@@ -136,6 +138,8 @@ export default Engine =>
                 ).then(onSuccess);
             }
             const trade_option = tradeOptionToBuy(contract_type, this.tradeOptions, api_base.is_otp_transport);
+            const limitError = this.signal_sniper_loss_guard?.beforeBuy(trade_option.price, this.tradeOptions.basis, this.tradeOptions.currency);
+            if (limitError) return Promise.reject(Object.assign(new Error(limitError), { code: 'ContractCreationFailure' }));
             const action = () => api_base.api.send(trade_option);
 
             this.isSold = false;
