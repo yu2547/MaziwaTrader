@@ -1,4 +1,5 @@
 import { localize } from '@deriv-com/translations';
+import { getSignalSniperDirection } from '../../../../services/tradeEngine/utils/fast-bot-execution';
 import { getContractTypeOptions } from '../../../shared';
 import { excludeOptionFromContextMenu, modifyContextMenu } from '../../../utils';
 
@@ -63,7 +64,8 @@ window.Blockly.Blocks.purchase = {
             const trade_type_block = trade_definition_block.getChildByType('trade_definition_tradetype');
             const trade_type = trade_type_block.getFieldValue('TRADETYPE_LIST');
             const contract_type_block = trade_definition_block.getChildByType('trade_definition_contracttype');
-            const contract_type = contract_type_block.getFieldValue('TYPE_LIST');
+            const selected_direction = this.id === 'ss_purchase' ? getSignalSniperDirection(this.workspace) : null;
+            const contract_type = selected_direction ?? contract_type_block.getFieldValue('TYPE_LIST');
             const purchase_type_list = this.getField('PURCHASE_LIST');
             const purchase_type = purchase_type_list.getValue();
             const contract_type_options = getContractTypeOptions(contract_type, trade_type);
@@ -84,7 +86,8 @@ window.Blockly.Blocks.purchase = {
 };
 
 window.Blockly.JavaScript.javascriptGenerator.forBlock.purchase = block => {
-    const purchaseList = block.getFieldValue('PURCHASE_LIST');
+    const selected_direction = block.id === 'ss_purchase' ? getSignalSniperDirection(block.workspace) : null;
+    const purchaseList = selected_direction ?? block.getFieldValue('PURCHASE_LIST');
 
     const code = `Bot.purchase('${purchaseList}');\n`;
     return code;
