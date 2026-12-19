@@ -30,6 +30,11 @@ const getBotInterface = tradeEngine => {
         sellAtMarket: () => tradeEngine.sellAtMarket(),
         getSellPrice: () => getSellPrice(tradeEngine),
         isResult: result => getDetail(10) === result,
+        signalSniperStopLossReached: () => {
+            const reason = tradeEngine.signal_sniper_loss_guard?.reached();
+            if (reason) globalObserver.emit('ui.log.error', reason);
+            return Boolean(reason);
+        },
         isTradeAgain: result => globalObserver.emit('bot.trade_again', result),
         readDetails: i => getDetail(i - 1),
     };
