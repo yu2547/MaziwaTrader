@@ -2,6 +2,7 @@ import {
     cancelEarlySettlementCheck,
     getAlphaSettlementDelay,
     getFastBotPurchaseType,
+    getSignalSniperDirection,
     getSignalSniperSettlementDelay,
     scheduleEarlySettlementCheck,
     takeFastReadyWatch,
@@ -269,6 +270,33 @@ describe('catalogue execution-only fast path', () => {
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [{ type: 'purchase', id: 'other-buy' }]), evenOddOptions, trade)).toBeNull();
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [], evenOddType, { getNextBlock: () => ({ type: 'notify' }) }), evenOddOptions, trade)).toBeNull();
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [], evenOddType, { disabled: true }), evenOddOptions, trade)).toBeNull();
+    });
+
+    const directionWorkspace = (contractType, purchaseType, extra = [], type = 'evenodd') => {
+        const tradeType = {...evenOddType, getFieldValue: () => type};
+        const contract = {id: 'ss_contracttype', type: 'trade_definition_contracttype', getFieldValue: () => contractType};
+        return sniperWorkspace(purchaseType, [contract, ...extra], tradeType);
+    };
+    it.each([
+        ['DIGITEVEN', 'DIGITEVEN', 'DIGITEVEN'],
+        ['DIGITODD', 'DIGITODD', 'DIGITODD'],
+        ['DIGITEVEN', 'DIGITODD', 'DIGITEVEN'],
+        ['DIGITODD', 'DIGITEVEN', 'DIGITODD'],
+        ['both', 'DIGITEVEN', 'DIGITEVEN'],
+        ['both', 'DIGITODD', 'DIGITODD'],
+        ['', '', 'DIGITEVEN'],
+    ])('keeps SignalSniper selected %s over old purchase %s', (selected, oldBuy, expected) => {
+        const ws = directionWorkspace(selected, oldBuy);
+        expect(getSignalSniperDirection(ws)).toBe(expected);
+        for (const symbol of ['1HZ50V', '1HZ75V', 'R_100', 'R_75']) {
+            expect(getFastBotPurchaseType(ws, {symbol, contractTypes: [expected]}, trade)).toBe(expected);
+        }
+    });
+    it('does not change other market types, conditional purchase stacks or other bots', () => {
+        expect(getSignalSniperDirection(directionWorkspace('DIGITODD', 'DIGITEVEN', [], 'overunder'))).toBeNull();
+        expect(getSignalSniperDirection(directionWorkspace('DIGITODD', 'DIGITEVEN', [{type: 'purchase', id: 'extra'}]))).toBeNull();
+        expect(getSignalSniperDirection(workspace(identifiers[2]))).toBeNull();
+        expect(getFastBotPurchaseType(directionWorkspace('DIGITODD', 'DIGITEVEN'), {symbol: '1HZ50V', contractTypes: ['DIGITEVEN']}, trade)).toBeNull();
     });
 
     it.each([
