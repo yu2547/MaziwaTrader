@@ -1,7 +1,9 @@
 import { localize } from '@deriv-com/translations';
 import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
-import { doUntilDone, tradeOptionToProposal } from '../utils/helpers';
+import { isSignalSniperFastExecution } from '../utils/fast-bot-execution';
+import { canPurchase, isSlowExecution } from '../utils/run-pacing';
+import { doUntilDone, getUUID, tradeOptionToProposal } from '../utils/helpers';
 import { markTiming } from '../utils/run-timing';
 import { clearProposals, proposalsReady } from './state/actions';
 
@@ -11,6 +13,17 @@ import { clearProposals, proposalsReady } from './state/actions';
 // run simply sits at "before purchase" forever: no contract, no error, no
 // indication anything is wrong. This is how long to wait before saying so.
 const PROPOSAL_READY_TIMEOUT_MS = 15000;
+
+// These independent one-shot prices cannot signal readiness on the active
+// proposal stream. Only the next strategy-selected template can claim one.
+const warmPrefix = 'ss-warm-';
+const warmEligible = engine => isSignalSniperFastExecution(engine) && !isSlowExecution() && canPurchase() &&
+    !engine.$scope?.stopped && !api_base.is_stopping && api_base.is_authorized &&
+    engine.proposal_templates?.length === 1 && engine.proposal_templates[0].basis === 'stake';
+const priceKey = template => JSON.stringify({
+    ...template, amount: Number(template.amount), passthrough: undefined, req_id: undefined,
+});
+const accountKey = () => api_base.account_info?.loginid ?? api_base.account_info?.account_id;
 
 export default Engine =>
     class Proposal extends Engine {
@@ -42,7 +55,7 @@ export default Engine =>
                     template => template.contract_type === this.fast_bot_purchase_type
                 );
             }
-            this.renewProposalsOnPurchase();
+            if (!this.useChangedStakeQuote()) this.renewProposalsOnPurchase();
         }
 
         selectProposal(contract_type) {
@@ -81,10 +94,79 @@ export default Engine =>
             };
         }
 
+        prepareChangedStakeQuotes() {
+            this.sniperQuotes = null;
+            if (!this.contractId || !warmEligible(this) || !accountKey() || this.sniperWarmDisabled) return;
+            const [template] = this.proposal_templates;
+            const stake = Number(template.amount);
+            if (!Number.isFinite(stake) || stake <= 0) return;
+            // Predictions are only price requests. The XML alone sets the next
+            // amount. An edited reset or multiplier can always use normal pricing.
+            this.sniperInitialStake ??= stake;
+            const workspace = typeof window !== 'undefined' ? window.Blockly?.derivWorkspace : null;
+            const reset = workspace?.getBlockById?.('ss_set_trade_amount_2')?.getInputTargetBlock?.('VALUE');
+            const configured = reset?.type === 'math_number' ? Number(reset.getFieldValue('NUM')) : NaN;
+            const resetStake = Number.isFinite(configured) && configured > 0 ? configured : this.sniperInitialStake;
+            const api = api_base.api;
+            const batch = { api, account: accountKey(), contract: String(this.contractId), prices: new Map() };
+            this.sniperQuotes = batch;
+            for (const amount of new Set([stake * 2, resetStake])) {
+                if (amount === stake || !Number.isFinite(amount)) continue;
+                const reference = warmPrefix + getUUID();
+                const request = { ...template, amount, passthrough: { ...template.passthrough, purchase_reference: reference } };
+                const key = priceKey(request);
+                const requested = performance.now();
+                const disable = () => {
+                    if (this.sniperQuotes === batch) this.sniperWarmDisabled = true;
+                };
+                try {
+                    Promise.resolve(api.send(request)).then(reply => {
+                        if (batch !== this.sniperQuotes || api !== api_base.api || !warmEligible(this)) return;
+                        const echo = reply?.echo_req;
+                        const quote = reply?.proposal;
+                        const identity = reply?.passthrough ?? echo?.passthrough;
+                        if (reply?.error || !quote?.id || !echo || identity?.purchase_reference !== reference ||
+                            echo.contract_type !== template.contract_type || echo.currency !== template.currency ||
+                            echo.basis !== template.basis || echo.duration_unit !== template.duration_unit ||
+                            Number(echo.duration) !== Number(template.duration) ||
+                            (echo.underlying_symbol ?? echo.symbol) !== (template.underlying_symbol ?? template.symbol) ||
+                            Number(echo.amount) !== amount || Number(quote.ask_price) !== amount) {
+                            disable();
+                            return;
+                        }
+                        batch.prices.set(key, { id: quote.id, ask_price: quote.ask_price, requested, ready: performance.now() });
+                    }).catch(disable);
+                } catch { disable(); break; }
+            }
+        }
+
+        useChangedStakeQuote() {
+            const batch = this.sniperQuotes;
+            this.sniperQuotes = null;
+            if (!batch || this.contractId || !warmEligible(this) || batch.api !== api_base.api ||
+                batch.account !== accountKey() || !this.data.contract?.is_sold ||
+                String(this.data.contract.contract_id) !== batch.contract) return false;
+            const [template] = this.proposal_templates;
+            const price = batch.prices.get(priceKey(template));
+            // Never wait for a speculative reply or carry it across cycles.
+            if (!price || performance.now() - price.requested > 4000) return false;
+            this.clearProposalWatchdog();
+            this.store.dispatch(clearProposals());
+            this.data.proposals = [{ id: price.id, ask_price: price.ask_price, ...template.passthrough }];
+            markTiming('changed_stake_quote', { requested: price.requested, ready: price.ready });
+            // makeDirectPurchaseDecision calls checkProposalReady immediately
+            // after makeProposals. All ordinary purchase and loss gates still run.
+            return true;
+        }
+
         renewProposalsOnPurchase() {
             this.data.proposals = [];
             this.store.dispatch(clearProposals());
             this.requestProposals();
+            if (this.contractId && isSignalSniperFastExecution(this)) {
+                try { this.prepareChangedStakeQuotes(); }
+                catch { this.sniperQuotes = null; } // Optional pricing cannot interrupt settlement.
+            }
         }
 
         // Reports where the handshake stalled instead of letting the run hang
@@ -204,6 +286,7 @@ export default Engine =>
                      * take the first branch, unchanged.
                      */
                     const identity = passthrough ?? echo_req?.passthrough;
+                    if (String(identity?.purchase_reference ?? '').startsWith(warmPrefix)) return;
 
                     if (proposal && this.data.proposals.findIndex(p => p.id === proposal.id) === -1) {
                         // Add proposals based on the ID returned by the API.

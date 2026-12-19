@@ -63,9 +63,9 @@ export const beginSignalSniperTiming = workspace => {
 const marks = {};
 let cycle = 0;
 
-export const markTiming = stage => {
+export const markTiming = (stage, timing) => {
     try {
-        if (signalSniperTiming.getRunId()) signalSniperTiming.mark(stage);
+        if (signalSniperTiming.getRunId()) signalSniperTiming.mark(stage, timing);
     } catch { /* diagnostics only */ }
     if (!isDebugEnabled()) return;
     marks[stage] = performance.now();

@@ -16,7 +16,7 @@ const fields = [
     'buy_to_accepted_ms', 'accepted_to_settled_ms', 'buy_to_settled_ms',
     'previous_settlement_to_buy_ms', 'previous_buy_to_buy_ms',
     'first_attempt_to_accepted_ms', 'elapsed_before_stop_ms',
-    'quote_before_previous_settlement',
+    'quote_before_previous_settlement', 'changed_stake_quote_used',
     'first_contract_status_utc', 'first_expired_status_utc', 'sell_event_before_settlement_utc',
     'first_lookup_requested_utc', 'first_lookup_reply_utc', 'lookup_requests_before_settlement',
     'sold_status_received_utc', 'sold_status_source', 'contract_status_updates',
@@ -105,6 +105,7 @@ export const createSignalSniperTimingRecorder = ({
             previous_buy_to_buy_ms: elapsed(active.previousBuy, buyTime),
             first_attempt_to_accepted_ms: elapsed(trade.firstSent ?? trade.dispatch, trade.accepted),
             elapsed_before_stop_ms: elapsed(start, stopped),
+            changed_stake_quote_used: Boolean(quote?.changedStake),
             quote_before_previous_settlement: Number.isFinite(quote?.ready) && Number.isFinite(active.previousSettled)
                 ? quote.ready < active.previousSettled : null,
             first_contract_status_utc: iso(trade.firstStatus),
@@ -156,10 +157,13 @@ export const createSignalSniperTimingRecorder = ({
         return active.id;
     };
 
-    const mark = stage => {
+    const mark = (stage, timing) => {
         if (!active) return;
         const time = now();
         switch (stage) {
+            case 'changed_stake_quote':
+                active.quote = { requested: timing.requested, ready: timing.ready, changedStake: true };
+                break;
             case 'proposals_requested':
                 // This may be preparing the next quote during the current
                 // contract. Do not overwrite the active trade's frozen quote.
