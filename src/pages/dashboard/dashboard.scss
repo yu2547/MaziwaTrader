@@ -1,94 +1,114 @@
 @use 'components/shared/styles/mixins' as *;
 
-// The dashboard stays mounted behind other tabs. Size the shell only while
-// this tab is visible, leaving a single scroll area between the fixed controls.
+// Dashboard is kept mounted when other tabs are selected. Scope viewport
+// and shell rules to the visible workspace so other routes keep their layout.
 .layout:has(.main--dashboard) {
     height: 100dvh;
-
-    .shell-nav {
-        --shell-nav-icon: #1ae4f3;
-        background: #062440;
-
-        &__scroller {
-            padding-inline: clamp(8px, 2.6vw, 40px);
-            scroll-padding-inline: clamp(8px, 2.6vw, 40px);
-        }
-
-        &__item {
-            min-height: 36px;
-            margin-block: 5px;
-            padding-block: 6px;
-            border-radius: 8px;
-
-            &--active {
-                --shell-nav-icon: #fff;
-                background: linear-gradient(120deg, #087ff3, #096eed);
-            }
-
-            @media (width <= 768px) {
-                min-height: 33px;
-                gap: clamp(4px, 1.25vw, 7px);
-                padding-inline: clamp(3px, 5vw - 13px, 11px);
-                font-size: clamp(11px, 3.1vw, 13px);
-            }
-        }
-    }
 
     .main-body {
         flex: 1 1 0;
         min-height: 0;
-
-        @include desktop-screen {
-            padding-bottom: 3.6rem;
-        }
-
-        @media (width <= 768px) {
-            padding-bottom: var(--mw-exec-bar-height, 9.8rem);
-        }
+        box-sizing: border-box;
+        background: var(--general-main-1);
     }
 
     .bot-dashboard,
     .main--dashboard,
+    .main--dashboard .main__container,
     .main__tabs-row,
     .dc-tabs--main__tabs,
-    .dc-tabs__content--main__tabs {
+    .dc-tabs__content--main__tabs,
+    .mw-dashboard-shell {
         height: 100%;
+        min-height: 0;
     }
 
     .main--dashboard { padding: 0; }
     .dc-tabs--main__tabs { display: block; }
     .dc-tabs__content--main__tabs { overflow: hidden; }
-    .mw-dashboard-shell { height: 100%; }
+
+    // The footer has an empty middle between the disclaimer and account
+    // controls. Dock the real Run/Stop controls there instead of over the plot.
+    @media (width > 768px) {
+        --mw-dashboard-footer: calc(var(--mw-exec-bar-height, 4rem) + 1.4rem);
+
+        .main-body { padding-bottom: var(--mw-dashboard-footer); }
+        .app-footer { height: var(--mw-dashboard-footer); box-sizing: border-box; }
+
+        .mw-exec-bar {
+            inset: auto 0 0.7rem;
+            margin-inline: auto;
+            width: min(35rem, 40vw);
+        }
+
+        .mw-exec-bar__ai {
+            --mw-orb-bottom: calc(var(--mw-dashboard-footer) / 2 - 36px);
+            --mw-orb-end: calc(77% - 36px);
+            scale: 0.62;
+        }
+    }
+
+    @media (width <= 768px) {
+        .main-body { padding-bottom: var(--mw-exec-bar-height, 9.8rem); }
+
+        // Use the available space on both sides of the phone drawer handle.
+        // When the drawer opens the handle disappears, so restore its normal
+        // placement rules and leave all of the trading controls reachable.
+        &:not(:has(.run-panel__container--mobile)) {
+            .mw-exec-bar__handle { height: 44px; }
+
+            .mw-exec-bar__disclaimer {
+                bottom: calc(var(--mw-exec-bar-height, 10rem) - 34px);
+            }
+
+            .mw-exec-bar__ai {
+                --mw-orb-bottom: calc(var(--mw-exec-bar-height, 10rem) - 58px);
+                --mw-orb-end: 0px;
+                scale: 0.56;
+                z-index: 10;
+            }
+        }
+    }
 }
 
 .mw-dashboard-shell {
+    --mw-dash-ink: #070e31;
+    --mw-dashboard-gap: clamp(1.2rem, min(2.5vw, 4.3dvh), 4.4rem);
+    --mw-card-gap: clamp(1rem, 1.34vw, 2.6rem);
+
     position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: flex-start;
-    gap: clamp(2rem, 2.4vw, 3.6rem);
+    gap: var(--mw-dashboard-gap);
     box-sizing: border-box;
     flex: none;
     width: 100%;
     min-height: 100%;
-    padding: 0 2.6vw 9rem;
+    padding: 0 2.6vw 4rem;
     overflow: hidden auto;
     overscroll-behavior-y: contain;
-    background: #032c50 url('./dashboard-blue.webp') center top / 100% 100% no-repeat;
+    background: #042d51 url('./dashboard-blue.webp') center top / 100% 100% no-repeat;
+    scrollbar-width: thin;
     scrollbar-color: #5689a9 #052943;
+    font-family: Inter, Roboto, Arial, sans-serif;
 
     > .mw-dashboard-hero,
     > .mw-dashboard-signals,
     > .bot-list__container {
-        width: min(100%, 136rem);
+        width: min(100%, 180rem);
         flex: none;
     }
 
-    @media (width <= 768px) {
-        gap: 1.9rem;
-        padding: 1.8rem 3vw 10rem;
+    @media (width > 768px) and (max-height: 850px) {
+        --mw-dashboard-gap: clamp(16px, 2.4dvh, 22px);
+    }
 
+    @media (width <= 768px) {
+        --mw-dashboard-gap: clamp(14px, 4.2vw, 24px);
+        --mw-card-gap: clamp(8px, 2.4vw, 16px);
+
+        padding: clamp(14px, 3.9vw, 24px) 3vw 3rem;
         > .mw-dashboard-hero { padding-inline: 1.3vw; }
     }
 }
