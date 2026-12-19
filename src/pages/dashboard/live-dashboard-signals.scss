@@ -3,11 +3,11 @@
     width: 100%;
     max-width: 136rem;
     padding: 1.5rem 1.8rem;
-    border: 1px solid #cce7e9;
+    border: 1px solid #ceefff;
     border-radius: 1.5rem;
-    background: linear-gradient(130deg, #f0f9f9, #e9f7f8);
-    color: #14283a;
-    box-shadow: 0 0.3rem 1.1rem rgb(15 56 69 / 6%);
+    background: linear-gradient(130deg, #e2f5ff, #dff6ff);
+    color: var(--mw-dash-ink);
+    box-shadow: 0 0.5rem 1.5rem rgb(0 14 42 / 18%);
 
     &__heading {
         display: flex;
@@ -15,16 +15,18 @@
         align-items: center;
         gap: 0.8rem;
         flex-wrap: wrap;
+        margin-bottom: 1.4rem;
     }
 
     h2 {
         display: flex;
         align-items: center;
         gap: 1rem;
-        font-size: 2.2rem;
+        font-size: clamp(2.1rem, 1.9vw, 2.6rem);
+        line-height: 1.2;
         margin: 0;
         font-weight: 800;
-        color: #14283a;
+        color: var(--mw-dash-ink);
     }
 
     &__radar {
@@ -57,9 +59,9 @@
     &__count {
         border-radius: 2rem;
         padding: 0.65rem 1.1rem;
-        background: #d1f0ed;
-        color: #087b81;
-        font-size: 1.15rem;
+        background: #b4f6e4;
+        color: #053752;
+        font-size: 1.35rem;
         font-weight: 700;
         white-space: nowrap;
     }
@@ -73,8 +75,9 @@
 
     &__grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
-        gap: 1.1rem;
+        grid-template-columns: repeat(auto-fit, minmax(34rem, 1fr));
+        align-items: start;
+        gap: 1.5rem;
         width: 100%;
         max-width: 100%;
         margin: 0;
@@ -99,17 +102,17 @@
 }
 
 .mw-dashboard-signal {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
     min-width: 0;
-    padding: 1.1rem 1.25rem;
-    border: 1px solid #bfe0df;
-    border-radius: 1.35rem;
+    padding: 0.65rem 1.45rem;
+    border: 1px solid #bfdef1;
+    border-radius: 1.1rem;
     background: #fff;
     box-shadow: 0 0.3rem 1rem rgb(10 46 63 / 6%);
 
-    &__top,
     &__frequency {
         display: flex;
         justify-content: space-between;
@@ -117,33 +120,78 @@
         gap: 1rem;
     }
 
-    &__rank {
-        color: #a47b00;
-        font-size: 1.05rem;
-        font-weight: 800;
+    h3 {
+        margin: 0;
+        font: inherit;
     }
 
-    h3 {
-        margin: 0.1rem 0 0.25rem;
-        font-size: 1.35rem;
+    &__summary {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: 0.55rem 1.2rem;
+        width: 100%;
+        min-height: 44px;
+        background: transparent;
+        border: 0;
+        border-radius: 0.4rem;
+        padding: 0;
+        cursor: pointer;
+        font: inherit;
+        text-align: start;
+        color: var(--mw-dash-ink);
+
+        &:focus-visible { outline: 2px solid #036bd9; outline-offset: 3px; }
+        &:hover .mw-dashboard-signal__details { text-decoration: underline; }
+    }
+
+    &__name {
+        grid-column: 1 / -1;
+        font-size: clamp(1.4rem, 1.28vw, 1.7rem);
         line-height: 1.3;
-        font-weight: 800;
+        font-weight: 700;
         overflow-wrap: anywhere;
     }
 
     &__tag {
-        border: 1px solid #a9dcda;
-        background: #e6f8f7;
-        color: #138f95;
-        padding: 0.25rem 0.65rem;
+        background: #bcfae7;
+        color: #006c53;
+        padding: 0.45rem 1.2rem;
         border-radius: 2rem;
         white-space: nowrap;
-        font-size: 0.95rem;
+        font-size: 1.35rem;
+        line-height: 1.2;
         font-weight: 700;
+
+        &[data-side='DIGITODD'], &[data-side='PUT'] {
+            background: #ffdadc;
+            color: #bd172e;
+        }
+
+        &[data-side='DIGITUNDER'] {
+            background: #fff2ca;
+            color: #875800;
+        }
+    }
+
+    &__details {
+        padding-inline-start: 1.2rem;
+        border-inline-start: 1px solid #95c4d9;
+        color: #006f70;
+        font-size: 1.3rem;
+        font-weight: 500;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+    }
+
+    // Use one line only when the actual card has space for all three fields.
+    @container (min-width: 340px) {
+        &__summary { grid-template-columns: minmax(0, 1fr) auto auto; }
+        &__name { grid-column: auto; }
     }
 
     &__frequency {
-        font-size: 1.05rem;
+        font-size: 1.25rem;
 
         strong {
             color: #111;
@@ -167,7 +215,7 @@
 
     &__stats {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
         gap: 0.35rem 0.5rem;
 
         > div {
@@ -177,11 +225,11 @@
             background: #f2f3f4;
             padding: 0.45rem 0.6rem;
             border-radius: 0.4rem;
-            font-size: 0.95rem;
+            font-size: 1.2rem;
         }
 
         span {
-            color: #8a9399;
+            color: #43586b;
         }
 
         strong {
@@ -189,25 +237,15 @@
         }
     }
 
-    &__details {
-        align-self: center;
-        width: fit-content;
-        background: transparent;
-        border: none;
-        color: #3789c8;
-        cursor: pointer;
-        padding: 0.35rem;
-        font-size: 0.95rem;
-    }
-
     &__more {
         padding: 0.55rem 0.7rem;
         border-radius: 0.45rem;
         background: #f1f3f4;
-        font-size: 0.95rem;
+        font-size: 1.2rem;
         line-height: 1.5;
-        color: #62727e;
-        text-align: left;
+        color: #405469;
+        text-align: start;
+        overflow-wrap: anywhere;
     }
 
     &__load {
@@ -216,7 +254,7 @@
         min-height: 3.35rem;
         border: 0;
         border-radius: 0.65rem;
-        background: #43b8b5;
+        background: #007b78;
         color: #fff;
         font-weight: 700;
         font-size: 1.3rem;
@@ -224,14 +262,14 @@
         box-shadow: 0 0.35rem 0.9rem rgb(0 173 178 / 16%);
 
         &:hover:not(:disabled) {
-            background: #249e9c;
+            background: #006668;
         }
 
         &--odd {
-            background: #d96b00;
+            background: #af4b00;
 
             &:hover:not(:disabled) {
-                background: #b85700;
+                background: #893c00;
             }
         }
 
@@ -322,14 +360,15 @@
 
 @media (width <= 768px) {
     .mw-dashboard-signals {
-        padding: 1.1rem;
+        padding: 1.35rem 1rem 1.6rem;
 
         &__heading {
             gap: 0.5rem;
+            margin-bottom: 1.1rem;
         }
 
         h2 {
-            font-size: 1.8rem;
+            font-size: clamp(1.55rem, 4.15vw, 2rem);
             gap: 0.55rem;
         }
 
@@ -339,49 +378,43 @@
         }
 
         &__count {
-            font-size: 1.15rem;
-            padding: 0.5rem 0.7rem;
+            font-size: clamp(1.1rem, 2.8vw, 1.3rem);
+            padding: 0.55rem 0.8rem;
         }
 
         &__grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0.75rem;
+            gap: 0.9rem;
             width: 100%;
             max-width: 100%;
         }
     }
 
     .mw-dashboard-signal {
-        padding: 0.82rem 0.85rem;
-        gap: 0.48rem;
+        padding: 0.7rem clamp(0.7rem, 2.25vw, 1.3rem);
 
-        h3 {
-            font-size: 1.15rem;
+        &__summary {
+            gap: 0.4rem clamp(0.6rem, 2vw, 1.1rem);
+            font-family: Roboto, Arial, sans-serif;
         }
 
-        &__rank,
-        &__frequency,
-        &__details {
-            font-size: 0.9rem;
+        &__name {
+            font-size: clamp(1.3rem, 3.15vw, 1.6rem);
         }
 
         &__tag {
-            padding: 0.2rem 0.45rem;
-            font-size: 0.85rem;
+            padding: 0.4rem clamp(0.7rem, 2.3vw, 1rem);
+            font-size: clamp(1.2rem, 2.9vw, 1.4rem);
         }
 
-        &__stats {
-            gap: 0.3rem;
-
-            > div {
-                padding: 0.35rem 0.4rem;
-                font-size: 0.82rem;
-            }
+        &__details {
+            padding-inline-start: clamp(0.6rem, 2vw, 1.1rem);
+            font-size: clamp(1.15rem, 2.8vw, 1.35rem);
         }
 
         &__load {
-            min-height: 3rem;
-            font-size: 1rem;
+            min-height: 40px;
+            font-size: 1.2rem;
         }
     }
 }

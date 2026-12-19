@@ -299,7 +299,7 @@ const AppWrapper = observer(() => {
     };
     return (
         <React.Fragment>
-            <div className='main'>
+            <div className={classNames('main', { 'main--dashboard': is_workspace_route && active_tab === DASHBOARD })}>
                 <div
                     className={classNames('main__container', {
                         'main__container--active': active_tour && active_tab === DASHBOARD && !isDesktop,

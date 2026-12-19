@@ -11,7 +11,7 @@
 $shell-nav-bg: #061b2b;
 $shell-nav-active: #194c91;
 $shell-nav-hover: #123a61;
-$shell-nav-icon: #16b8f4;
+$shell-nav-icon: var(--shell-nav-icon, #16b8f4);
 $shell-nav-text: #ffffff;
 
 .shell-nav {

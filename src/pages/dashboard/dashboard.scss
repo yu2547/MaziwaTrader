@@ -1,23 +1,96 @@
 @use 'components/shared/styles/mixins' as *;
 
-// Dashboard content only. Shared Bot Builder layout below is unchanged.
+// The dashboard stays mounted behind other tabs. Size the shell only while
+// this tab is visible, leaving a single scroll area between the fixed controls.
+.layout:has(.main--dashboard) {
+    height: 100dvh;
+
+    .shell-nav {
+        --shell-nav-icon: #1ae4f3;
+        background: #062440;
+
+        &__scroller {
+            padding-inline: clamp(8px, 2.6vw, 40px);
+            scroll-padding-inline: clamp(8px, 2.6vw, 40px);
+        }
+
+        &__item {
+            min-height: 36px;
+            margin-block: 5px;
+            padding-block: 6px;
+            border-radius: 8px;
+
+            &--active {
+                --shell-nav-icon: #fff;
+                background: linear-gradient(120deg, #087ff3, #096eed);
+            }
+
+            @media (width <= 768px) {
+                min-height: 33px;
+                gap: clamp(4px, 1.25vw, 7px);
+                padding-inline: clamp(3px, 5vw - 13px, 11px);
+                font-size: clamp(11px, 3.1vw, 13px);
+            }
+        }
+    }
+
+    .main-body {
+        flex: 1 1 0;
+        min-height: 0;
+
+        @include desktop-screen {
+            padding-bottom: 3.6rem;
+        }
+
+        @media (width <= 768px) {
+            padding-bottom: var(--mw-exec-bar-height, 9.8rem);
+        }
+    }
+
+    .bot-dashboard,
+    .main--dashboard,
+    .main__tabs-row,
+    .dc-tabs--main__tabs,
+    .dc-tabs__content--main__tabs {
+        height: 100%;
+    }
+
+    .main--dashboard { padding: 0; }
+    .dc-tabs--main__tabs { display: block; }
+    .dc-tabs__content--main__tabs { overflow: hidden; }
+    .mw-dashboard-shell { height: 100%; }
+}
+
 .mw-dashboard-shell {
     position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: flex-start;
-    gap: 1.6rem;
+    gap: clamp(2rem, 2.4vw, 3.6rem);
     box-sizing: border-box;
+    flex: none;
     width: 100%;
     min-height: 100%;
-    padding: 1.6rem 2.4rem 4rem;
-    background: #fafbfc;
-    > .mw-dashboard-hero, > .bot-list__container { width: min(100%, 136rem); }
-    .bot-list__container { flex: none; }
-}
-@media (width <= 768px) {
-    .mw-dashboard-shell { gap: 1.3rem; padding: 1rem 1.1rem 3rem; }
+    padding: 0 2.6vw 9rem;
+    overflow: hidden auto;
+    overscroll-behavior-y: contain;
+    background: #032c50 url('./dashboard-blue.webp') center top / 100% 100% no-repeat;
+    scrollbar-color: #5689a9 #052943;
+
+    > .mw-dashboard-hero,
+    > .mw-dashboard-signals,
+    > .bot-list__container {
+        width: min(100%, 136rem);
+        flex: none;
+    }
+
+    @media (width <= 768px) {
+        gap: 1.9rem;
+        padding: 1.8rem 3vw 10rem;
+
+        > .mw-dashboard-hero { padding-inline: 1.3vw; }
+    }
 }
 
 .bot-dashboard {
