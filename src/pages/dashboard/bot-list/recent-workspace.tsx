@@ -8,6 +8,7 @@ import { DBOT_TABS } from '@/constants/bot-contents';
 import { timeSince } from '@/external/bot-skeleton';
 import { useComponentVisibility } from '@/hooks/useComponentVisibility';
 import { useStore } from '@/hooks/useStore';
+import type { TStrategy } from '@/types/strategy.types';
 import {
     LabelPairedPageCircleArrowRightSmRegularIcon,
     LabelPairedTrashSmRegularIcon,
@@ -39,10 +40,11 @@ export const CONTEXT_MENU = [
 
 type TRecentWorkspace = {
     index: number;
-    workspace: { [key: string]: string };
+    workspace: TStrategy;
+    visibleCount: number;
 };
 
-const RecentWorkspace = observer(({ workspace, index }: TRecentWorkspace) => {
+const RecentWorkspace = observer(({ workspace, index, visibleCount }: TRecentWorkspace) => {
     const { dashboard, load_modal, run_panel, save_modal } = useStore();
     const { setActiveTab } = dashboard;
     const {
@@ -189,7 +191,7 @@ const RecentWorkspace = observer(({ workspace, index }: TRecentWorkspace) => {
                     <div
                         className={classnames('bot-list__item__responsive', {
                             'bot-list__item__responsive--active': is_active_mobile,
-                            'bot-list__item__responsive--min': dashboard_strategies.length <= 5,
+                            'bot-list__item__responsive--min': visibleCount <= 5,
                         })}
                     >
                         {CONTEXT_MENU.map(item => (
