@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import Cookies from 'js-cookie';
 import { observer } from 'mobx-react-lite';
@@ -36,6 +36,14 @@ const Layout = observer(() => {
     // paint and could go stale afterwards.
     const { pathname } = useLocation();
     const isCallbackPage = pathname === '/callback';
+    const isBulkTraderPage = /^\/bulk-trader\/*$/i.test(pathname);
+    const runPanel = store?.run_panel;
+
+    // The drawer outlives each page. Reset it on entry, even while the
+    // ticket is loading, without closing it again on ticks or rerenders.
+    useLayoutEffect(() => {
+        if (isBulkTraderPage) return runPanel?.enterBulkTrader();
+    }, [isBulkTraderPage, runPanel]);
 
     // The canonical URL for search engines, on the production host whichever
     // address this copy was reached through (the apex domain, a *.vercel.app

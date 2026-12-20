@@ -80,6 +80,7 @@ export default class RunPanelStore {
             is_stop_button_disabled: computed,
             is_clear_stat_disabled: computed,
             toggleDrawer: action,
+            openTransactions: action,
             onBotSellEvent: action,
             setContractStage: action,
             setHasOpenContract: action,
@@ -142,6 +143,8 @@ export default class RunPanelStore {
     execution_speed: 'fast' | 'slow' = readStoredSpeed();
     is_statistics_info_modal_open = false;
     is_drawer_open = true;
+    private bulk_trader_active = false;
+    private awaiting_first_purchase = false;
     is_dialog_open = false;
     is_sell_requested = false;
     show_bot_stop_message = false;
@@ -348,10 +351,8 @@ export default class RunPanelStore {
             )
         );
         runInAction(() => {
-            // setIsRunning drives the panel: registerReactions watches this
-            // flag and opens the panel on Transactions when it goes true. It is
-            // done there rather than here so that one mechanism owns it, and so
-            // it survives anything that closes the drawer after this point.
+            // The run transition in registerReactions controls when the
+            // panel opens across all start paths.
             this.setIsRunning(true);
             ui.setPromptHandler(true);
             this.run_id = `run-${Date.now()}`;
@@ -445,6 +446,20 @@ export default class RunPanelStore {
 
     toggleDrawer = (is_open: boolean) => {
         this.is_drawer_open = is_open;
+    };
+
+    enterBulkTrader = () => {
+        this.bulk_trader_active = true;
+        this.toggleDrawer(false);
+        return () => {
+            this.bulk_trader_active = false;
+            this.awaiting_first_purchase = false;
+        };
+    };
+
+    openTransactions = () => {
+        this.setActiveTabIndex(run_panel.TRANSACTIONS);
+        this.toggleDrawer(true);
     };
 
     setActiveTabIndex = (index: number) => {
@@ -637,32 +652,15 @@ export default class RunPanelStore {
             }
         );
 
-        // Open the panel on the not-running -> running transition, rather than
-        // only inside onRunButtonClick.
-        //
-        // That handler does open it, and it is reached on every start path -
-        // there is one dbot.runBot() call in the app and it sits below every
-        // early return. But opening it there is a single instruction at one
-        // moment: anything that closes the drawer afterwards leaves a bot
-        // running with no panel and nothing to reopen it, which is the reported
-        // state. RunPanelContent unmounts for the bot-builder tour and remounts
-        // with a mount effect that closes the drawer, and a start that arrives
-        // through quick-strategy-store waits on a Blockly block event first, so
-        // there is more than one way for the open to be undone or to land
-        // before the panel is listening.
-        //
-        // A reaction on the transition survives all of it: whatever sets
-        // is_running, false -> true opens the panel exactly once. It is not
-        // `if (is_running) open()` on every render - prevValue is what makes it
-        // a transition - so a user who then collapses the panel keeps it
-        // collapsed until the next run.
+        // Open once per bot run so a manual collapse sticks. A bot started
+        // from Bulk Trader can wait for a signal before it buys anything.
         const disposeRunTransitionListener = reaction(
             () => this.is_running,
             (is_running, was_running) => {
+                this.awaiting_first_purchase = is_running && this.bulk_trader_active;
                 if (is_running && !was_running) {
                     this.has_opened_for_error = false;
-                    this.toggleDrawer(true);
-                    this.setActiveTabIndex(run_panel.TRANSACTIONS);
+                    if (!this.awaiting_first_purchase) this.openTransactions();
                 }
             }
         );
@@ -838,6 +836,10 @@ export default class RunPanelStore {
                 // same row instead of adding a second one.
                 if (buy) {
                     this.root_store.transactions.onBotContractEvent(this.buildPurchaseTransaction(buy));
+                    if (this.awaiting_first_purchase && Number(buy.contract_id) > 0) {
+                        this.awaiting_first_purchase = false;
+                        this.openTransactions();
+                    }
                 }
 
                 break;
@@ -893,23 +895,9 @@ export default class RunPanelStore {
         const { ui } = this.core;
         journal.onError(data);
         if (journal.journal_filters.some(filter => filter === MessageTypes.ERROR)) {
-            // Deliberately does NOT switch the tab. This ran on every
-            // ui.log.error, so the first error after pressing Run threw the
-            // user from Transactions onto Journal - which is what "Run takes
-            // me to the Journal" actually was. The error is still recorded
-            // above and the panel is still opened; where the user is looking
-            // is left to the user, and Journal is one click away.
-            //
-            // Opened once per run rather than once per error, for the same
-            // reason. Errors arrive in streams - a rejected contract can log
-            // several in a row - and reopening on each one overrode a panel
-            // the user had deliberately collapsed, every few seconds, with no
-            // way to keep it shut while the bot ran. The first error still
-            // brings the panel up, which is the part worth having; the rest
-            // are recorded in the journal and left there. Reset on the
-            // not-running -> running transition, so the next run surfaces its
-            // first error the same way.
-            if (!this.has_opened_for_error) {
+            // Bulk Trader shows errors inline. Elsewhere reveal only the
+            // first error per run and preserve the user's selected tab.
+            if (!this.bulk_trader_active && !this.has_opened_for_error) {
                 this.has_opened_for_error = true;
                 this.toggleDrawer(true);
             }
