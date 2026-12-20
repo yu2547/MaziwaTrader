@@ -1,11 +1,11 @@
 import React from 'react';
 import type { TStrategy } from '@/types/strategy.types';
 
-const RECENT_WINDOW = 5 * 60 * 1000;
+const RECENT_WINDOW = 3 * 60 * 1000;
 const MAX_VISIBLE_BOTS = 3;
 
 // The same workspaces back Bot Builder's Recent tab. Only expire the dashboard rows.
-export function useRecentBots(bots: readonly TStrategy[], activeId?: string) {
+export function useRecentBots(bots: readonly TStrategy[], activeId?: string, onDashboard = true) {
     const [trackedId, setTrackedId] = React.useState(activeId);
     const [stoppedAt, setStoppedAt] = React.useState(() => new Map<string, number>());
     const [refreshCount, refresh] = React.useReducer((n: number) => n + 1, 0);
@@ -40,29 +40,40 @@ export function useRecentBots(bots: readonly TStrategy[], activeId?: string) {
     // copy of each named bot, without merging the underlying saved strategies.
     const names = new Set<string>();
     let nextExpiry = Infinity;
-    const visible: { bot: TStrategy; index: number }[] = [];
+    const visible: { bot: TStrategy; index: number; secondsLeft: number | null }[] = [];
     for (const { bot, index, active, lastUse } of candidates) {
         const name = bot.name?.trim().replace(/\s+/g, ' ').toLowerCase();
         if (name && names.has(name)) continue;
         if (name) names.add(name);
-        if (!active) nextExpiry = Math.min(nextExpiry, lastUse + RECENT_WINDOW);
+        const expiresAt = lastUse + RECENT_WINDOW;
+        if (!active) nextExpiry = Math.min(nextExpiry, expiresAt);
         // Preserve the original index so expiry never auto-selects another workspace.
-        visible.push({ bot, index });
+        visible.push({ bot, index, secondsLeft: active ? null : Math.ceil((expiresAt - now) / 1000) });
         if (visible.length === MAX_VISIBLE_BOTS) break;
     }
 
+    const hasCountdown = Number.isFinite(nextExpiry);
     React.useEffect(() => {
-        if (!Number.isFinite(nextExpiry)) return;
-        const timer = window.setTimeout(refresh, Math.max(0, nextExpiry - Date.now()));
-        // Mobile browsers can suspend timers while the page is in the background.
+        if (!onDashboard || !hasCountdown) return;
+        // A suspended phone tab may resume before its next scheduled timer.
         document.addEventListener('visibilitychange', refresh);
         window.addEventListener('pageshow', refresh);
+        window.addEventListener('focus', refresh);
         return () => {
-            window.clearTimeout(timer);
             document.removeEventListener('visibilitychange', refresh);
             window.removeEventListener('pageshow', refresh);
+            window.removeEventListener('focus', refresh);
         };
-    }, [nextExpiry, refreshCount]);
+    }, [hasCountdown, onDashboard]);
+
+    React.useEffect(() => {
+        if (!Number.isFinite(nextExpiry)) return;
+        // Share one timer across rows. Only tick every second while the list is visible.
+        const remaining = Math.max(0, nextExpiry - Date.now());
+        const delay = onDashboard && !document.hidden ? Math.min(1000, remaining) : remaining;
+        const timer = window.setTimeout(refresh, delay);
+        return () => window.clearTimeout(timer);
+    }, [nextExpiry, onDashboard, refreshCount]);
 
     return visible;
 }

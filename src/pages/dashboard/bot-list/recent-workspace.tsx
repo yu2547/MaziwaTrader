@@ -14,7 +14,7 @@ import {
     LabelPairedTrashSmRegularIcon,
 } from '@deriv/quill-icons/LabelPaired';
 import { LegacyMenuDots1pxIcon } from '@deriv/quill-icons/Legacy';
-import { Localize } from '@deriv-com/translations';
+import { Localize, localize } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
 import { rudderStackSendDashboardClickEvent } from '../../../analytics/rudderstack-dashboard';
 import { STRATEGY } from '../../../constants/dashboard';
@@ -42,9 +42,10 @@ type TRecentWorkspace = {
     index: number;
     workspace: TStrategy;
     visibleCount: number;
+    secondsLeft: number | null;
 };
 
-const RecentWorkspace = observer(({ workspace, index, visibleCount }: TRecentWorkspace) => {
+const RecentWorkspace = observer(({ workspace, index, visibleCount, secondsLeft }: TRecentWorkspace) => {
     const { dashboard, load_modal, run_panel, save_modal } = useStore();
     const { setActiveTab } = dashboard;
     const {
@@ -151,9 +152,18 @@ const RecentWorkspace = observer(({ workspace, index, visibleCount }: TRecentWor
                     {/scanner/i.test(workspace.name) && <span className='mw-dashboard-bot-description'><Localize i18n_default_text='Market entry scanner' /></span>}
                 </div>
             </div>
-            <div className='bot-list__item__time-stamp'>
+            <div
+                className='bot-list__item__time-stamp'
+                title={localize('Last modified {{time}}', { time: timeSince(workspace.timestamp) })}
+            >
                 <Text align='left' as='p' size={text_size} lineHeight='l'>
-                    {timeSince(workspace.timestamp)}
+                    {secondsLeft === null ? (
+                        '—'
+                    ) : (
+                        <span role='timer' style={{ fontVariantNumeric: 'tabular-nums' }}>
+                            {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')}
+                        </span>
+                    )}
                 </Text>
             </div>
             <div className='bot-list__item__load-type'>

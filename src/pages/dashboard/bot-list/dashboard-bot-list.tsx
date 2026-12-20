@@ -1,6 +1,8 @@
 import React from 'react';
 import { observer } from 'mobx-react-lite';
+import { useLocation } from 'react-router-dom';
 import Text from '@/components/shared_ui/text';
+import { DBOT_TABS } from '@/constants/bot-contents';
 import { getSavedWorkspaces } from '@/external/bot-skeleton';
 import { useStore } from '@/hooks/useStore';
 import { Localize, localize } from '@deriv-com/translations';
@@ -21,7 +23,7 @@ const HEADERS: THeader[] = [
         className: 'bot-list__header__label',
     },
     {
-        label: localize('Last modified'),
+        label: localize('Clears in'),
         className: 'bot-list__header__time-stamp',
     },
     {
@@ -35,9 +37,11 @@ const DashboardBotList = observer(() => {
     const { setDashboardStrategies, dashboard_strategies } = load_modal;
     const { setStrategySaveType, strategy_save_type } = dashboard;
     const { isDesktop } = useDevice();
+    const { pathname } = useLocation();
+    const on_dashboard = pathname === '/' && dashboard.active_tab === DBOT_TABS.DASHBOARD;
     const workspace = window.Blockly?.derivWorkspace as { current_strategy_id?: string } | undefined;
     const active_id = run_panel.is_stop_button_visible ? workspace?.current_strategy_id : undefined;
-    const recent_bots = useRecentBots(dashboard_strategies, active_id);
+    const recent_bots = useRecentBots(dashboard_strategies, active_id, on_dashboard);
 
     React.useEffect(() => {
         if (strategy_save_type) {
@@ -58,7 +62,7 @@ const DashboardBotList = observer(() => {
             <div className='bot-list__wrapper'>
                 <div className='mw-dashboard-section-heading'>
                     <h2><Localize i18n_default_text='Your Bots' /></h2>
-                    <span><Localize i18n_default_text='Up to 3 bots used in the last 5 minutes' /></span>
+                    <span><Localize i18n_default_text='Inactive bots leave this list after 3 minutes' /></span>
                 </div>
                 <div className='bot-list__header'>
                     {HEADERS.map(({ label, className }) => {
@@ -77,8 +81,14 @@ const DashboardBotList = observer(() => {
                             <Localize i18n_default_text='No recently used bots.' />
                         </p>
                     )}
-                    {recent_bots.map(({ bot, index }) => (
-                        <RecentWorkspace key={bot.id} workspace={bot} index={index} visibleCount={recent_bots.length} />
+                    {recent_bots.map(({ bot, index, secondsLeft }) => (
+                        <RecentWorkspace
+                            key={bot.id}
+                            workspace={bot}
+                            index={index}
+                            visibleCount={recent_bots.length}
+                            secondsLeft={secondsLeft}
+                        />
                     ))}
                 </div>
             </div>
