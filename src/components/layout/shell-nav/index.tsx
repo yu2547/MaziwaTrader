@@ -6,15 +6,11 @@ import { DBOT_TABS, TAB_IDS } from '@/constants/bot-contents';
 import { useStore } from '@/hooks/useStore';
 
 import {
-    LabelPairedChartCandlestickCaptionRegularIcon,
     LabelPairedChartLineCaptionRegularIcon,
-    LabelPairedCopyCaptionRegularIcon,
     LabelPairedGrid2CaptionRegularIcon,
-    LabelPairedObjectsColumnCaptionRegularIcon,
-    LabelPairedShieldCheckCaptionRegularIcon,
 } from '@deriv/quill-icons/LabelPaired';
 
-import { Localize, localize } from '@deriv-com/translations';
+import { Localize } from '@deriv-com/translations';
 import './shell-nav.scss';
 
 // Preserve the existing navigation behavior.
@@ -228,35 +224,6 @@ icon: (
 
 ];
 
-// Key these by destination so the existing labels, routes and tab actions
-// stay paired with their icons even if the menu order changes.
-const dashboardIcons: Record<string, React.ReactNode> = {
-    [`tab-${DBOT_TABS.DASHBOARD}`]: <path d='M2 11 12 2l10 9M4.5 9v12h15V9' />,
-    [`tab-${DBOT_TABS.BOT_BUILDER}`]: (
-        <>
-            <path d='m10 2-.6 2.6-2.1 1.2-2.5-.7-2 3.6 2 1.9v2.8l-2 1.9 2 3.6 2.5-.7 2.1 1.2L10 22h4l.6-2.6 2.1-1.2 2.5.7 2-3.6-2-1.9v-2.8l2-1.9-2-3.6-2.5.7-2.1-1.2L14 2Z' />
-            <circle cx='12' cy='12' r='3.1' />
-        </>
-    ),
-    [`tab-${DBOT_TABS.FREE_BOTS}`]: (
-        <>
-            <rect x='3' y='8' width='18' height='13' rx='3' />
-            <path d='M12 8V4M1 13v3m22-3v3M9 14v1m6-1v1' />
-            <circle cx='12' cy='3' r='1.2' />
-        </>
-    ),
-    'route-/bulk-trader': <path d='M2 7h19m-4-4 4 4-4 4M22 17H3m4-4-4 4 4 4' />,
-    'route-/manual': <path d='m3 2 17 10-8 1-4 8Z M12 13l6 8' />,
-    [`tab-${DBOT_TABS.ANALYSIS_TOOL}`]: <path strokeWidth='3' d='M4 20v-6m8 6V8m8 12V3' />,
-    'route-/copy-trading': (
-        <>
-            <rect x='2.5' y='6.5' width='15' height='15' rx='2' />
-            <path d='M7 6V4a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-2' />
-        </>
-    ),
-    [`tab-${DBOT_TABS.CHART}`]: <path d='M2 3v18h20M5 15l5-6 4 4 7-8' />,
-};
-
 const ShellNav = observer(() => {
     const { dashboard } = useStore() ?? {};
     const navigate = useNavigate();
@@ -293,7 +260,7 @@ const ShellNav = observer(() => {
     };
 
     return (
-        <nav className={isDashboard ? 'shell-nav shell-nav--dashboard' : 'shell-nav'} aria-label='Main navigation'>
+        <nav className='shell-nav' aria-label='Main navigation'>
             <div className='shell-nav__scroller' ref={scroller}>
                 {NAV_DESTINATIONS.map(destination => {
                     const is_tab = destination.kind === 'tab';
@@ -325,12 +292,7 @@ const ShellNav = observer(() => {
                             aria-current={is_active ? 'page' : undefined}
                             onClick={handleClick}
                         >
-                            {isDashboard && dashboardIcons[key] ? (
-                                <svg viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2.2'
-                                    strokeLinecap='round' strokeLinejoin='round' aria-hidden='true'>
-                                    {dashboardIcons[key]}
-                                </svg>
-                            ) : destination.icon}
+                            {destination.icon}
                             <span className='shell-nav__label'>
                                 {destination.label}
                             </span>
@@ -338,20 +300,6 @@ const ShellNav = observer(() => {
                     );
                 })}
             </div>
-            {isDashboard && [-1, 1].map(direction => (
-                <button
-                    key={direction}
-                    type='button'
-                    className={'shell-nav__scroll shell-nav__scroll--' + (direction < 0 ? 'left' : 'right')}
-                    aria-label={direction < 0 ? localize('Scroll navigation left') : localize('Scroll navigation right')}
-                    onClick={() => {
-                        const menu = scroller.current;
-                        if (menu) menu.scrollBy({ left: direction * menu.clientWidth * 0.75 });
-                    }}
-                >
-                    {direction < 0 ? '‹' : '›'}
-                </button>
-            ))}
         </nav>
     );
 });
