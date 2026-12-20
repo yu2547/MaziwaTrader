@@ -25,9 +25,28 @@ $bulk-red: #e44e3d;
         }
     }
 
-    // Rest next to Run on desktop, clear of the trade buttons. Dragging sets
-    // an inline position, which continues to take precedence.
+    // Keep the scanner and the last digits alongside the fixed desktop
+    // drawer. Phones use a separate sheet with its own collapse control.
     @media (width > 768px) {
+        &:has(.run-panel__container.dc-drawer--right) .main-body {
+            padding-right: 16px;
+        }
+
+        &:has(.run-panel__container.dc-drawer--right.dc-drawer--open) .main-body {
+            padding-right: 366px;
+
+            @media (width < 1100px) {
+                .mw-bulk-trader__digits {
+                    grid-template-columns: repeat(5, minmax(0, 1fr));
+                }
+            }
+        }
+
+        .run-panel > .dc-drawer:not(.dc-drawer--right):not(.dc-drawer--open) {
+            display: none;
+        }
+
+        // Rest next to Run on desktop, clear of the trade buttons.
         .mw-exec-bar__ai {
             top: 8.4rem;
             bottom: auto;

@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
-import { run_panel as RUN_PANEL_TABS } from '@/constants/run-panel';
 import usePublicMarketFeed from '@/hooks/usePublicMarketFeed';
 import { useStore } from '@/hooks/useStore';
 import { toDecimalPlaces } from '@/utils/market-data/last-digit';
@@ -155,10 +154,15 @@ const BulkTraderPage = observer(() => {
     const account = getAccount();
     const scanner = useScannerBatch(account, getAccount);
 
-    const openTransactions = () => {
-        run_panel?.setActiveTabIndex(RUN_PANEL_TABS.TRANSACTIONS);
-        run_panel?.toggleDrawer(true);
-    };
+    // A buy can be confirmed after navigation. Only the current ticket
+    // should be able to open the shared panel.
+    const is_active = useRef(false);
+    useLayoutEffect(() => {
+        is_active.current = true;
+        return () => {
+            is_active.current = false;
+        };
+    }, []);
 
     // A "placed" trade must be backed by a confirmed Deriv buy contract ID.
     // Failed quote/buy requests never count as opened contracts.
@@ -171,7 +175,7 @@ const BulkTraderPage = observer(() => {
         const batch = scan && scanner.start(requested, scan.pick.epoch);
         if (scan && !batch) return;
         setLastBatch(null);
-        openTransactions();
+        let showed_transactions = false;
         // Use the scanner's snapshot directly. React hasn't rendered the new
         // ticket yet and the previous type may not even have a barrier.
         let opened = 0;
@@ -188,7 +192,10 @@ const BulkTraderPage = observer(() => {
                 requested,
                 id => {
                     batch?.add(id);
-                    openTransactions();
+                    if (!showed_transactions && is_active.current && Number.isFinite(id) && id > 0) {
+                        showed_transactions = true;
+                        run_panel?.openTransactions();
+                    }
                 },
                 batch?.canBuy
             );
