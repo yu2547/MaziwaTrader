@@ -156,7 +156,7 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
         };
     }, [reset]);
     useEffect(() => {
-        if (!pick) return;
+        if (!pick || running) return;
         const expires = pick.epoch * 1000 + RESULT_TTL_MS;
         const id = window.setTimeout(() => reset('Result expired. Scan again.'), expires - Date.now());
         // A tap meant for Stop as the last reply arrives must never place an order.
@@ -165,7 +165,7 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
             window.clearTimeout(id);
             window.clearTimeout(delay);
         };
-    }, [pick, reset]);
+    }, [pick, running, reset]);
     useEffect(() => {
         if (log.current) log.current.scrollTop = log.current.scrollHeight;
     }, [lines]);
@@ -187,33 +187,51 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
         setNotice('');
         setProgress(null);
         setLines([
-            '[OK] Market feed connected',
+            '[INFO] Initializing AI market matrix…',
+            '[OK] Synthetic stream linked',
+            '[INFO] Over 2 / Under 8 markets only',
             `[INFO] Bulk size locked: ${trades}`,
-            '[INFO] Checking Over 2 and Under 8…',
-            `[INFO] Reading 1,000 digits on each of ${markets.length} markets…`,
+            '[INFO] Reading volatility markets…',
+            '[WARNING] Stale or incomplete samples will be skipped.',
+            '[INFO] Checking last digit sequences…',
+            `[INFO] Scanning ${markets.length} markets · 1,000 digits each`,
         ]);
         try {
+            // Start I/O immediately. When several replies arrive together,
+            // reveal them in order without changing the feed's request rate.
+            let display = new Promise<void>(resolve => window.setTimeout(resolve, 950));
             const best = await scanDigits(feed, markets, signal, update => {
-                setProgress(update);
-                setLines(current => [...current, update.line]);
+                display = display.then(async () => {
+                    if (signal.aborted) return;
+                    setProgress(update);
+                    setLines(current => [...current, update.line]);
+                    if (update.completed < markets.length) {
+                        await new Promise(resolve => window.setTimeout(resolve, 145));
+                    }
+                });
             });
+            await display;
             if (signal.aborted) return;
-            if (!best) {
+            if (!best || !isFresh(best.epoch)) {
                 setNotice('No qualifying market with fresh data. No orders sent.');
                 return;
             }
+            const demo_batch = auto && account.kind === 'demo';
             setLines(current => [
                 ...current,
-                `[OK] Best market: ${best.name} · ${best.label}`,
-                `[INFO] Last 1,000: ${best.full.toFixed(1)}% · Last 200: ${best.recent.toFixed(1)}% · Baseline: ${best.baseline}%`,
-                '[WARNING] Past digit frequencies do not predict the next tick.',
+                `[OK] Best market: ${best.name}`,
+                `[OK] Signal: ${best.label.toUpperCase()} · Last 1,000: ${best.full.toFixed(1)}% · Last 200: ${best.recent.toFixed(1)}%`,
+                `[INFO] Baseline: ${best.baseline}% · Past digits do not predict the next tick.`,
+                demo_batch
+                    ? `[STANDBY] Preparing ${trades} · watch Transactions`
+                    : '[STANDBY] Review the result before placing trades.',
             ]);
             setPick(best);
-            if (auto && account.kind === 'demo') {
-                setLines(current => [...current, `[STANDBY] Preparing ${trades} · watch Transactions`]);
-                await new Promise(resolve => window.setTimeout(resolve, 650));
-                if (!signal.aborted && !document.hidden) select(best, true);
-            }
+            // Leave Stop active while the final market and signal are shown.
+            await new Promise(resolve => window.setTimeout(resolve, 750));
+            if (signal.aborted) return;
+            if (!isFresh(best.epoch)) return reset('Result expired. Scan again.');
+            if (demo_batch && !document.hidden) select(best, true);
         } catch {
             if (!signal.aborted) setNotice('Scan interrupted. Check the feed and try again.');
         } finally {
@@ -229,10 +247,11 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
     const ready = pick !== null && !running;
     const status = error || notice || (ready ? `${pick.name} · ${pick.label}` : 'Ready to scan for Over 2 / Under 8 digit pressure.');
     const standby = [
-        connected ? '[OK] Market feed connected' : '[INFO] Connecting to market feed…',
+        '[INFO] Initializing AI market matrix…',
+        connected ? '[OK] Synthetic stream linked' : '[INFO] Connecting to market feed…',
         `[INFO] ${markets.length} volatility markets · 1,000 digits per market`,
-        '[INFO] Comparing the latest 200 digits with the full sample',
         '[WARNING] You can lose the full stake.',
+        '[INFO] Checking the last 200 digits against the full sample',
     ];
     return (
         <Modal className='mw-matrix-scanner' label='Analysis Dashboard - Digit Scanner' onClose={close}>
@@ -273,11 +292,11 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
                 <div className='mw-matrix__terminal'>
                     <div className='mw-matrix__line'>
                         <b>Markets</b>
-                        <span>{pick?.name ?? progress?.market ?? (running ? 'Initializing stream…' : 'Waiting for scan data…')}</span>
+                        <span>{pick?.name ?? progress?.market ?? (running ? 'Scanning live markets…' : 'Waiting for scan data…')}</span>
                     </div>
-                    <div ref={log} className='mw-matrix__log' data-expanded={running || !!pick}>
+                    <div ref={log} className='mw-matrix__log' data-expanded={running || !!pick} data-intro={running && !progress ? 'scan' : lines.length ? 'stream' : 'idle'}>
                         {(lines.length ? lines : standby).map((line, i) => (
-                            <div key={i} data-tone={line.split(']')[0].slice(1)}>{line}</div>
+                            <div key={`${i}-${line}`} data-tone={line.split(']')[0].slice(1)}>{line}</div>
                         ))}
                         {!running && !error && (
                             !valid_account ? <div>[INFO] Sign in to place trades. Scanning is available.</div>
@@ -294,7 +313,11 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
                     <div className='mw-matrix__progress'>
                         <div className='mw-matrix__line'><b>Digit scan</b><b>{progress_pct}%</b></div>
                         <progress aria-label='Digit scan' max='100' value={progress_pct} />
-                        {progress?.best && <p>Best so far: {progress.best.name} · {progress.best.label}</p>}
+                        <p aria-live='polite'>
+                            {progress?.best
+                                ? `Best so far: ${progress.best.name} · ${progress.best.label}`
+                                : `Checking ${markets.length} volatility markets…`}
+                        </p>
                     </div>
                 ) : (
                     <div className='mw-matrix__status' role='status'>
