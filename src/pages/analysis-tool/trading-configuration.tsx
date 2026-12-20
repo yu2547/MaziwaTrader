@@ -6,6 +6,7 @@ import { DBOT_TABS } from '@/constants/bot-contents';
 import { ApiHelpers, config as bot_config } from '@/external/bot-skeleton';
 import { useStore } from '@/hooks/useStore';
 import { useTranslations } from '@deriv-com/translations';
+import './trading-configuration.scss';
 
 /**
  * The trade settings behind the Run button, as a dialog on the analysis page.
