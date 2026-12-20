@@ -58,7 +58,7 @@ const DashboardBotList = observer(() => {
             <div className='bot-list__wrapper'>
                 <div className='mw-dashboard-section-heading'>
                     <h2><Localize i18n_default_text='Your Bots' /></h2>
-                    <span><Localize i18n_default_text='Inactive bots leave this list after 5 minutes.' /></span>
+                    <span><Localize i18n_default_text='Up to 3 bots used in the last 5 minutes' /></span>
                 </div>
                 <div className='bot-list__header'>
                     {HEADERS.map(({ label, className }) => {
