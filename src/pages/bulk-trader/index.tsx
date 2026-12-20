@@ -8,7 +8,10 @@ import { TActiveSymbol, TTick } from '@/utils/market-data/public-market-feed';
 import { useTranslations } from '@deriv-com/translations';
 import TradingConfiguration from '../analysis-tool/trading-configuration';
 import { getBulkReading, HISTORY_SIZE, MAX_SAMPLE, mergeHistory, TRADE_TYPES, TTradeType } from './bulk-reading';
+import DigitScanner, { SessionResult } from './digit-scanner';
+import type { TPick } from './market-matrix';
 import useManualTrade from './use-manual-trade';
+import { useScannerBatch } from './use-scanner-batch';
 import './bulk-trader.scss';
 
 const DEFAULT_SYMBOL = '1HZ25V';
@@ -61,6 +64,7 @@ const BulkTraderPage = observer(() => {
     const [quotes, setQuotes] = useState<Pick<TTick, 'epoch' | 'quote'>[]>([]);
     const [pip_size, setPipSize] = useState<number>();
     const [is_config_open, setIsConfigOpen] = useState(false);
+    const [scanner_open, setScannerOpen] = useState(false);
     const closeConfig = useCallback(() => setIsConfigOpen(false), []);
 
     const [stake_input, setStakeInput] = useState('0.5');
@@ -138,35 +142,59 @@ const BulkTraderPage = observer(() => {
                 ? localize('Enter a whole number of trades greater than zero.')
                 : '';
     const can_trade = is_logged_in && !trade.is_placing && !ticket_error;
+    const getAccount = () => {
+        if (oauth_session?.is_authenticated) {
+            return { id: oauth_session.account_id, kind: oauth_session.account_type, currency: oauth_session.currency };
+        }
+        return {
+            id: client?.is_logged_in ? client.loginid : '',
+            kind: client?.is_virtual ? 'demo' : 'real',
+            currency: (client?.currency as string) || '',
+        };
+    };
+    const account = getAccount();
+    const scanner = useScannerBatch(account, getAccount);
+
+    const openTransactions = () => {
+        run_panel?.setActiveTabIndex(RUN_PANEL_TABS.TRANSACTIONS);
+        run_panel?.toggleDrawer(true);
+    };
 
     // A "placed" trade must be backed by a confirmed Deriv buy contract ID.
     // Failed quote/buy requests never count as opened contracts.
-    const placeSide = async (contract_type: string) => {
-        if (!can_trade) return;
-        const requested = trades_per_click;
+    const placeSide = async (
+        contract_type: string,
+        scan?: { pick: TPick; amount: number; count: number }
+    ) => {
+        if (!is_logged_in || trade.is_placing || (!scan && ticket_error)) return;
+        const requested = scan?.count ?? trades_per_click;
+        const batch = scan && scanner.start(requested, scan.pick.epoch);
+        if (scan && !batch) return;
         setLastBatch(null);
-        // Give immediate visible feedback: show Transactions before the
-        // authenticated buy starts, exactly like Manual Trader.
-        run_panel?.setActiveTabIndex(RUN_PANEL_TABS.TRANSACTIONS);
-        run_panel?.toggleDrawer(true);
-        const opened = await trade.placeTrades(
-            {
-                contract_type,
-                symbol: selected_symbol,
-                stake,
-                duration: duration_ticks,
-                direct_buy: true,
-                ...(config.barrier ? { barrier } : {}),
-            },
-            requested,
-            () => {
-                // Contract IDs are already emitted into the shared transaction
-                // stream by useManualTrade; this callback exists only to make
-                // the successful purchase visible immediately.
-                run_panel?.setActiveTabIndex(RUN_PANEL_TABS.TRANSACTIONS);
-                run_panel?.toggleDrawer(true);
-            }
-        );
+        openTransactions();
+        // Use the scanner's snapshot directly. React hasn't rendered the new
+        // ticket yet and the previous type may not even have a barrier.
+        let opened = 0;
+        try {
+            opened = await trade.placeTrades(
+                {
+                    contract_type,
+                    symbol: scan?.pick.symbol ?? selected_symbol,
+                    stake: scan?.amount ?? stake,
+                    duration: duration_ticks,
+                    direct_buy: true,
+                    ...(scan || config.barrier ? { barrier: scan?.pick.barrier ?? barrier } : {}),
+                },
+                requested,
+                id => {
+                    batch?.add(id);
+                    openTransactions();
+                },
+                batch?.canBuy
+            );
+        } finally {
+            batch?.finish(opened);
+        }
         const labels: Record<string, string> = {
             DIGITEVEN: 'EVEN',
             DIGITODD: 'ODD',
@@ -178,6 +206,16 @@ const BulkTraderPage = observer(() => {
             PUT: 'FALL',
         };
         setLastBatch({ requested, opened, contract: labels[contract_type] ?? contract_type });
+    };
+
+    const applyScan = (pick: TPick, amount: number, count: number, place: boolean) => {
+        setScannerOpen(false);
+        setSelectedSymbol(pick.symbol);
+        setTradeType('Over/Under');
+        setBarrier(pick.barrier);
+        setStakeInput(String(amount));
+        setCountInput(String(count));
+        if (place) void placeSide(pick.contract_type, { pick, amount, count });
     };
 
     return (
@@ -229,7 +267,9 @@ const BulkTraderPage = observer(() => {
                         type='button'
                         className='mw-bulk-trader__scanner'
                         aria-haspopup='dialog'
-                        onClick={() => window.dispatchEvent(new Event('mw:open-entry-scanner'))}
+                        aria-expanded={scanner_open}
+                        disabled={scanner.waiting || trade.is_placing}
+                        onClick={() => setScannerOpen(true)}
                     >
                         <svg
                             width='15'
@@ -242,7 +282,7 @@ const BulkTraderPage = observer(() => {
                             <rect x='3' y='3' width='14' height='14' rx='2' />
                             <path d='M6 7h8m-8 3h6m-6 3h4' />
                         </svg>
-                        {localize('AI Scanner')}
+                        {scanner.waiting ? localize('Settling…') : localize('AI Scanner')}
                     </button>
                 </div>
 
@@ -377,16 +417,36 @@ const BulkTraderPage = observer(() => {
                                     : ''
                             }`
                           : last_batch
-                            ? localize('No contracts placed. See the error below.')
+                            ? localize('No contracts confirmed. Check Transactions before trying again.')
                             : ''}
                 </div>
 
+                {scanner.timed_out && (
+                    <div className='mw-bulk-trader__error' role='alert'>
+                        {localize('Some scanner results are still unconfirmed. Check Transactions.')}
+                    </div>
+                )}
                 {(ticket_error || trade.error_message) && (
                     <div className='mw-bulk-trader__error' role='alert'>
                         {ticket_error || trade.error_message}
                     </div>
                 )}
             </div>
+            {scanner_open && (
+                <DigitScanner
+                    key={`${account.id}-${account.kind}-${account.currency}-${isConnected}`}
+                    account={account}
+                    connected={isConnected}
+                    duration={duration_ticks}
+                    feed={feed}
+                    symbols={symbols}
+                    initialStake={stake_input}
+                    initialCount={count_input}
+                    onClose={() => setScannerOpen(false)}
+                    onSelect={applyScan}
+                />
+            )}
+            {scanner.summary && <SessionResult result={scanner.summary} onClose={scanner.dismiss} />}
         </div>
     );
 });
