@@ -7,6 +7,7 @@ import { Localize, localize } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
 import DeleteDialog from './delete-dialog';
 import RecentWorkspace from './recent-workspace';
+import { useRecentBots } from './use-recent-bots';
 import './index.scss';
 
 type THeader = {
@@ -30,40 +31,34 @@ const HEADERS: THeader[] = [
 ];
 
 const DashboardBotList = observer(() => {
-    const { load_modal, dashboard } = useStore();
+    const { load_modal, dashboard, run_panel } = useStore();
     const { setDashboardStrategies, dashboard_strategies } = load_modal;
     const { setStrategySaveType, strategy_save_type } = dashboard;
     const { isDesktop } = useDevice();
-    const get_first_strategy_info = React.useRef(false);
-    const get_instacee = React.useRef(false);
+    const workspace = window.Blockly?.derivWorkspace as { current_strategy_id?: string } | undefined;
+    const active_id = run_panel.is_stop_button_visible ? workspace?.current_strategy_id : undefined;
+    const recent_bots = useRecentBots(dashboard_strategies, active_id);
 
     React.useEffect(() => {
-        setStrategySaveType('');
-        const getStrategies = async () => {
-            const recent_strategies = await getSavedWorkspaces();
-            setDashboardStrategies(recent_strategies);
-            if (!get_instacee.current) {
-                get_instacee.current = true;
-            }
-        };
-        getStrategies();
-        //this dependency is used when we use the save modal popup
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [strategy_save_type]);
-
-    React.useEffect(() => {
-        if (!dashboard_strategies?.length && !get_first_strategy_info.current) {
-            get_first_strategy_info.current = true;
+        if (strategy_save_type) {
+            setStrategySaveType('');
+            return;
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+        let cancelled = false;
+        getSavedWorkspaces().then(strategies => {
+            if (!cancelled) setDashboardStrategies(strategies);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [strategy_save_type, setStrategySaveType, setDashboardStrategies]);
 
     return (
         <div className='bot-list__container'>
             <div className='bot-list__wrapper'>
                 <div className='mw-dashboard-section-heading'>
                     <h2><Localize i18n_default_text='Your Bots' /></h2>
-                    <span><Localize i18n_default_text='Manage and run your trading bots' /></span>
+                    <span><Localize i18n_default_text='Inactive bots leave this list after 5 minutes.' /></span>
                 </div>
                 <div className='bot-list__header'>
                     {HEADERS.map(({ label, className }) => {
@@ -77,9 +72,13 @@ const DashboardBotList = observer(() => {
                     })}
                 </div>
                 <div className='bot-list__table'>
-                    {!dashboard_strategies.length && <p className='mw-dashboard-bots-empty'><Localize i18n_default_text='Your loaded and saved bots will appear here.' /></p>}
-                    {dashboard_strategies.map((workspace, index) => (
-                        <RecentWorkspace key={workspace.id} workspace={workspace} index={index} />
+                    {!recent_bots.length && (
+                        <p className='mw-dashboard-bots-empty'>
+                            <Localize i18n_default_text='No recently used bots.' />
+                        </p>
+                    )}
+                    {recent_bots.map(({ bot, index }) => (
+                        <RecentWorkspace key={bot.id} workspace={bot} index={index} visibleCount={recent_bots.length} />
                     ))}
                 </div>
             </div>
