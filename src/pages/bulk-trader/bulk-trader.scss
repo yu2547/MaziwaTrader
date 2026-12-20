@@ -1,374 +1,454 @@
-// The run panel is a right-anchored drawer that positions itself, so the page
-// is a single column that simply keeps clear of it on desktop rather than a
-// two-column grid with a slot for it.
-.mw-bulk-trader {
-    position: relative;
-    padding: 1.2rem;
-    min-height: 100%;
+$bulk-background: #0e0d1e;
+$bulk-field: #161526;
+$bulk-line: #2d2c40;
+$bulk-muted: #a19cc2;
+$bulk-teal: #45a39f;
+$bulk-red: #e44e3d;
 
-    // Bulk Trader occupies the available full width like the reference.
-    // The floating Run panel is an overlay, not a permanently reserved
-    // 380px column; reserving it shrank all ten digit dials and controls.
-    @media (width >= 1101px) {
-        padding-inline-end: 1.6rem;
+// Keep the navigation and the shared execution controls outside the scroll area.
+.layout:has(.mw-bulk-trader) {
+    height: 100dvh;
+
+    .main-body {
+        min-height: 0;
+        flex: 1 1 0;
+        background: $bulk-background;
+
+        @media (width > 768px) {
+            padding-top: calc(var(--mw-exec-bar-height, 4rem) + 1.2rem);
+        }
+
+        @media (width <= 768px) {
+            // The orb and the disclaimer float just above the fixed Run bar.
+            // End the scroll area above them so they never intercept a trade.
+            padding-bottom: calc(var(--mw-exec-bar-height, 9.8rem) + 86px + env(safe-area-inset-bottom, 0px));
+        }
+    }
+
+    // Rest next to Run on desktop, clear of the trade buttons. Dragging sets
+    // an inline position, which continues to take precedence.
+    @media (width > 768px) {
+        .mw-exec-bar__ai {
+            top: 8.4rem;
+            bottom: auto;
+            inset-inline-end: 38rem;
+            scale: 0.78;
+        }
+    }
+}
+
+.mw-bulk-trader {
+    --bulk-gap: clamp(9px, 0.68vw, 13px);
+    --bulk-digit: clamp(46px, 3.4vw, 64px);
+    --bulk-chip: clamp(24px, 1.7vw, 32px);
+    --bulk-label: clamp(10px, 0.59vw, 11px);
+
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: #37364d $bulk-background;
+    scrollbar-width: thin;
+    background: $bulk-background;
+    color-scheme: dark;
+    color: #f8f8ff;
+    font-family: 'IBM Plex Sans', 'Roboto', Arial, sans-serif;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+
+    &,
+    * {
+        box-sizing: border-box;
+    }
+
+    button,
+    select,
+    input {
+        color: inherit;
+        font: inherit;
+        margin: 0;
+
+        &:focus-visible {
+            outline: 2px solid #77dcd6;
+            outline-offset: 2px;
+        }
+    }
+
+    button,
+    select {
+        cursor: pointer;
+        touch-action: manipulation;
     }
 
     &__main {
         display: flex;
         flex-direction: column;
-        gap: 1rem;
-        min-width: 0;
+        gap: var(--bulk-gap);
+        padding: clamp(16px, 1.25vw, 24px) clamp(14px, 1.41vw, 27px) 24px;
     }
 
     &__row {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 0.45rem;
-
-        &--single {
-            grid-template-columns: minmax(0, 1fr);
-        }
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: end;
+        gap: clamp(8px, 0.58vw, 11px);
 
         &--three {
             grid-template-columns: repeat(3, minmax(0, 1fr));
         }
-
-        @media (width <= 600px) {
-            grid-template-columns: minmax(0, 1fr);
-        }
     }
 
-    &__select,
-    &__field {
-        display: flex;
-        flex-direction: column;
-        gap: 0.4rem;
-        min-width: 0;
-
-        > span,
-        &-label {
-            font-size: 1.1rem;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-            color: var(--text-less-prominent);
-        }
-
-        select,
-        input {
-            width: 100%;
-            padding: 0.75rem 0.9rem;
-            border-radius: 6px;
-            background: var(--general-section-1);
-            border: 1px solid var(--general-section-5, rgb(0 0 0 / 8%));
-            color: var(--text-prominent);
-            font-size: 1.25rem;
-            font-weight: 500;
-            font-variant-numeric: tabular-nums;
-            outline: none;
-
-            &:focus {
-                border-color: var(--brand-secondary, #2fb6e0);
-            }
-        }
-    }
-
-    &__field-input {
-        text-align: center;
-    }
-
+    &__field,
     &__current-tick {
         display: flex;
         flex-direction: column;
-        align-items: center;
-        gap: 0.2rem;
-        padding: 0.15rem 0 0;
-    }
+        min-width: 0;
+        gap: 4px;
 
-    &__current-tick-label {
-        font-size: 1.1rem;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: var(--text-less-prominent);
-    }
-
-    &__current-tick-value {
-        font-size: 2.7rem;
-        font-weight: 700;
-        line-height: 1.1;
-        font-variant-numeric: tabular-nums;
-        color: var(--brand-secondary, #2fb6e0);
-    }
-
-    &__gauges {
-        display: grid;
-        grid-template-columns: repeat(10, minmax(0, 1fr));
-        gap: 0.8rem;
-
-        @media (width <= 900px) {
-            grid-template-columns: repeat(5, minmax(0, 1fr));
-            row-gap: 2.4rem;
+        > span {
+            color: $bulk-muted;
+            font-size: var(--bulk-label);
+            letter-spacing: 0.075em;
+            font-weight: 700;
+            text-transform: uppercase;
         }
     }
 
-    &__gauge {
+    &__field {
+        position: relative;
+
+        select,
+        input {
+            appearance: none;
+            min-width: 0;
+            width: 100%;
+            height: clamp(44px, 2.85vw, 54px);
+            padding-inline: clamp(11px, 0.85vw, 16px);
+            border: 1px solid $bulk-line;
+            border-radius: 4px;
+            background: $bulk-field;
+            text-align: start;
+            font-size: clamp(15px, 0.91vw, 17px);
+            font-weight: 600;
+            text-overflow: ellipsis;
+
+            &:focus {
+                border-color: $bulk-teal;
+            }
+
+            &:invalid:not(:focus) {
+                border-color: #ff8177;
+            }
+        }
+
+        select {
+            padding-inline-end: 36px;
+        }
+
+        &--select::after {
+            content: '';
+            position: absolute;
+            inset-inline-end: 16px;
+            bottom: calc(clamp(44px, 2.85vw, 54px) / 2 - 2px);
+            width: 8px;
+            height: 8px;
+            border: solid #d8d6e9;
+            border-width: 0 2px 2px 0;
+            transform: rotate(45deg);
+            pointer-events: none;
+        }
+    }
+
+    &__summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding-inline: 6px;
+        margin-top: clamp(5px, 0.55vw, 11px);
+    }
+
+    &__current-tick {
+        text-align: center;
+
+        strong {
+            color: $bulk-teal;
+            font-size: clamp(35px, 2.65vw, 50px);
+            font-weight: 700;
+            letter-spacing: -0.035em;
+            line-height: 1.04;
+        }
+    }
+
+    .mw-bulk-trader__scanner,
+    .mw-bulk-trader__auto {
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        margin-inline-start: auto;
+        gap: 6px;
+        padding-inline: 10px;
+        border: 1px solid $bulk-line;
+        border-radius: 4px;
+        background: $bulk-field;
+        font-size: 12px;
+        font-weight: 700;
+        min-height: 34px;
+
+        &:hover {
+            filter: brightness(1.25);
+        }
+    }
+
+    .mw-bulk-trader__scanner {
+        padding-inline: 13px;
+        min-height: 41px;
+        border: 2px solid #2bb771;
+        color: #35cf81;
+        background: #0a1218;
+        text-transform: uppercase;
+        letter-spacing: 0.035em;
+    }
+
+    .mw-bulk-trader__auto {
+        margin-block: -5px -2px;
+        color: #e0dfee;
+    }
+
+    &__analysis {
+        text-align: center;
+        margin-bottom: clamp(3px, 0.4vw, 8px);
+    }
+
+    &__hint {
+        font-size: 12px;
+        font-weight: 600;
+        color: $bulk-muted;
+        margin-bottom: 8px;
+    }
+
+    &__digits {
+        display: grid;
+        grid-template-columns: repeat(10, minmax(0, 1fr));
+        gap: var(--bulk-gap);
+    }
+
+    .mw-bulk-trader__digit {
         position: relative;
         display: flex;
         flex-direction: column;
         align-items: center;
+        justify-self: center;
+        min-width: 0;
+        width: min(100%, calc(var(--bulk-digit) + 12px));
+        gap: 6px;
+        padding: 0 0 8px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+
+        &[aria-pressed='true'] .mw-bulk-trader__circle {
+            outline: 2px solid #4db5ae;
+            outline-offset: 3px;
+        }
     }
 
-    &__gauge-svg {
-        width: 100%;
-        height: auto;
-        max-width: 7.4rem;
-        overflow: visible;
-    }
-
-    // A pale, heavy ring the arc is drawn over, so every gauge reads as a
-    // dial with a filled portion rather than a floating stroke.
-    &__gauge-track {
-        fill: none;
-        stroke: #e6e9ec;
-        stroke-width: 7.5;
-    }
-
-    &__gauge-fill {
-        fill: none;
-        stroke: #6b7280;
-        stroke-width: 7.5;
-        stroke-linecap: butt;
-
-        // The arc sweeps to its new length rather than jumping, which is what
-        // makes a row of ten dials read as live instead of re-rendered. Eased
-        // out so the movement settles rather than stopping dead.
-        transition:
-            stroke-dashoffset 0.65s cubic-bezier(0.22, 0.61, 0.36, 1),
-            stroke 0.4s ease;
-    }
-
-    // Green marks the most frequent digit in the sample, blue the second.
-    // Ten identically coloured rings meant finding the top digit was a matter
-    // of reading and comparing ten percentages. The slow breathe separates
-    // these two from the other eight without adding a third colour - they are
-    // the only dials on the row that move when the numbers are steady.
-    &__gauge-fill--hot {
-        stroke: #00a79e;
-        animation: mw-gauge-breathe 2.4s ease-in-out infinite;
-    }
-
-    &__gauge-fill--second {
-        stroke: #377cfb;
-        animation: mw-gauge-breathe 2.4s ease-in-out infinite 0.8s;
-    }
-
-    // The current tick is the red arrow under the dial and nothing else.
-    // Recolouring the ring for it as well overwrote whichever ranking that
-    // digit happened to hold, so the hottest digit lost its green for a tick
-    // every time it came up - the one moment it most needed to keep it.
-
-    &__gauge-digit {
-        fill: var(--text-prominent);
-        font-size: 15px;
+    &__circle {
+        display: grid;
+        place-items: center;
+        width: var(--bulk-digit);
+        height: var(--bulk-digit);
+        border-radius: 50%;
+        border: 3px solid transparent;
+        background: #201f32;
+        font-size: clamp(17px, 1.15vw, 22px);
         font-weight: 700;
+        transition: border-color 180ms ease, background-color 180ms ease;
+
+        &[data-rank='1'] { border-color: #ef5648; }
+        &[data-rank='2'] { border-color: #46aca2; }
+        &[data-rank='3'] { border-color: #f5a623; }
+        &[data-rank='4'] { border-color: #409bdd; }
     }
 
-    &__gauge-pct {
-        fill: var(--text-less-prominent);
-        font-size: 8.5px;
+    button:hover &__circle {
+        background: #32304b;
+    }
+
+    &__frequency {
+        font-size: var(--bulk-label);
         font-weight: 600;
+        color: $bulk-muted;
     }
 
-    &__gauge-arrow {
+    &__pointer {
         position: absolute;
-        bottom: -1.2rem;
-        color: #ff444f;
-        font-size: 1.2rem;
-        animation: mw-bulk-trader-bounce 1s ease-in-out infinite;
+        bottom: 0;
+        border-inline: 5px solid transparent;
+        border-bottom: 6px solid $bulk-red;
     }
 
     &__history {
         display: flex;
         justify-content: center;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-        margin-top: 0.4rem;
+        gap: clamp(4px, 0.33vw, 7px);
+        margin-top: 10px;
+        min-height: var(--bulk-chip);
     }
 
-    &__history-chip {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 2.2rem;
-        height: 2.2rem;
+    &__chip {
+        display: grid;
+        place-items: center;
+        width: var(--bulk-chip);
+        height: var(--bulk-chip);
         border-radius: 4px;
-        font-size: 1.1rem;
+        font-size: clamp(12px, 0.74vw, 14px);
         font-weight: 700;
         color: #fff;
+        background: #696e7b;
 
-        &--even {
-            background: #4eaaa5;
-        }
-
-        &--odd {
-            background: #e35d5b;
-        }
+        &--left { background: $bulk-teal; }
+        &--right { background: $bulk-red; }
     }
 
     &__actions {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 0.8rem;
-
-        @media (width <= 600px) {
-            grid-template-columns: minmax(0, 1fr);
-        }
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        border-radius: 5px;
+        overflow: hidden;
     }
 
-    &__action {
+    .mw-bulk-trader__action {
         display: flex;
+        align-items: center;
+        justify-content: center;
         flex-direction: column;
-        align-items: stretch;
-        padding: 0;
-        border: none;
-        border-radius: 4px;
-        overflow: hidden;
-        color: #fff;
-        cursor: pointer;
-        transition:
-            filter 0.15s ease,
-            transform 0.1s ease;
+        gap: 3px;
+        padding: 9px;
+        min-height: clamp(66px, 4.25vw, 81px);
+        border: 0;
+        border-radius: 0;
+        color: white;
+        font-size: clamp(15px, 0.95vw, 18px);
+        font-weight: 700;
+        line-height: 1.2;
 
-        &:hover:not(:disabled) {
-            filter: brightness(1.06);
+        > span:first-child {
+            font-size: clamp(18px, 1.15vw, 22px);
         }
 
-        &:active:not(:disabled) {
-            transform: translateY(1px);
+        &:focus-visible {
+            outline-color: white;
+            outline-offset: -4px;
         }
+
+        &:hover:not(:disabled) { filter: brightness(1.08); }
+        &:active:not(:disabled) { filter: brightness(0.9); }
 
         &:disabled {
-            opacity: 0.55;
+            opacity: 0.62;
             cursor: not-allowed;
         }
-
-        &--left {
-            background: #4eaaa5;
-        }
-
-        &--right {
-            background: #e35d5b;
-        }
     }
 
-    &__action-label {
-        padding: 0.9rem;
-        font-size: 1.3rem;
-        font-weight: 700;
-    }
+    &__action--left { background: $bulk-teal; }
+    &__action--right { background: $bulk-red; }
 
-    &__action-pct {
-        padding: 0.55rem;
-        font-size: 1.2rem;
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
-        background: rgb(0 0 0 / 12%);
-    }
-
-    &__result {
-        min-height: 2rem;
-        font-size: 1.2rem;
+    &__result,
+    &__error {
+        font-size: 14px;
         font-weight: 600;
-        color: var(--text-less-prominent);
         text-align: center;
+        overflow-wrap: anywhere;
+        color: #d9d6f3;
     }
 
-    // A batch that landed short is the one thing on this line worth catching
-    // the eye - the rest of it is standing information.
-    &__shortfall {
-        color: #e8b64c;
-        font-weight: 600;
-    }
+    &__result:empty { display: none; }
 
     &__error {
-        padding: 1rem 1.2rem;
-        border-radius: 6px;
-        font-size: 1.3rem;
-        color: #fff;
-        background: #e35d5b;
-    }
-}
-
-@keyframes mw-bulk-trader-bounce {
-    0%,
-    100% {
-        transform: translateY(0);
+        padding: 10px 12px;
+        border-radius: 5px;
+        color: #ffc0b9;
+        background: #401e29;
     }
 
-    50% {
-        transform: translateY(3px);
-    }
-}
+    @media (width <= 768px) {
+        --bulk-digit: clamp(44px, 11.5vw, 54px);
+        --bulk-chip: clamp(19px, 6.6vw, 30px);
+        --bulk-gap: 8px;
 
-// Carries the ranked dials without changing their colour or geometry, so the
-// row stays readable at a glance while the two that matter stay alive.
-@keyframes mw-gauge-breathe {
-    0%,
-    100% {
-        opacity: 1;
-        stroke-width: 7.5;
-    }
+        &__main {
+            padding: 12px;
+        }
 
-    50% {
-        opacity: 0.78;
-        stroke-width: 9;
-    }
-}
+        &__digits {
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 8px 4px;
+        }
 
-@media (prefers-reduced-motion: reduce) {
-    .mw-bulk-trader__gauge-arrow,
-    .mw-bulk-trader__gauge-fill {
-        animation: none !important;
-    }
+        &__history {
+            gap: min(1vw, 5px);
+            margin-top: 6px;
+        }
 
-    // The sweep is the only cue that a value changed at all, so it is
-    // shortened rather than removed.
-    .mw-bulk-trader__gauge-fill {
-        transition-duration: 0.15s;
-    }
-}
+        &__summary {
+            padding: 0;
+            margin-top: 2px;
+        }
 
-@media (width >= 901px) {
-    .mw-bulk-trader__gauges {
-        align-items: start;
-    }
-    .mw-bulk-trader__gauge-svg {
-        max-width: 6.8rem;
-    }
-}
+        &__current-tick strong {
+            font-size: clamp(26px, 7.8vw, 36px);
+        }
 
-@media (width <= 600px) {
-    .mw-bulk-trader {
-        padding: 0.8rem;
+        .mw-bulk-trader__scanner,
+        .mw-bulk-trader__auto {
+            min-height: 42px;
+            font-size: 11px;
+            padding-inline: 9px;
+        }
+
+        .mw-bulk-trader__auto { margin-block: -3px -2px; }
+
+        &__field {
+            input { font-size: 16px; }
+            > span { letter-spacing: 0.035em; }
+        }
     }
 
-    .mw-bulk-trader__row {
-        gap: 0.65rem;
+    @media (width <= 540px) {
+        &__row {
+            gap: 7px;
+
+            &:not(.mw-bulk-trader__row--three) {
+                grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+            }
+
+            &--three {
+                grid-template-columns: 0.8fr 0.95fr 1.25fr;
+            }
+        }
+
+        &__field select {
+            font-size: clamp(13px, 3.6vw, 16px);
+            padding-inline: 9px 24px;
+        }
+
+        &__field--select::after {
+            inset-inline-end: 10px;
+            width: 6px;
+            height: 6px;
+        }
     }
 
-    .mw-bulk-trader__row--three {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+    @media (width < 360px) {
+        &__row:not(.mw-bulk-trader__row--three) {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        &__field select { font-size: 15px; }
     }
 
-    .mw-bulk-trader__actions {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 0.65rem;
-    }
-
-    .mw-bulk-trader__gauges {
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 0.5rem;
-        row-gap: 1.6rem;
+    @media (prefers-reduced-motion: reduce) {
+        &__circle { transition: none; }
     }
 }
