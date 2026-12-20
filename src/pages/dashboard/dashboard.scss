@@ -27,28 +27,81 @@
     .dc-tabs--main__tabs { display: block; }
     .dc-tabs__content--main__tabs { overflow: hidden; }
 
-    // The footer has an empty middle between the disclaimer and account
-    // controls. Dock the real Run/Stop controls there instead of over the plot.
+    // Place the existing controls in the same row as the workspace. The
+    // two rows above it follow the actual account header and navigation.
     @media (width > 768px) {
-        --mw-dashboard-footer: calc(var(--mw-exec-bar-height, 4rem) + 1.4rem);
+        --dashboard-inset: 1.6rem;
+        --dashboard-controls: calc(var(--mw-exec-bar-height, 4rem) + 1rem);
+        --dashboard-footer: 0px;
+        --dashboard-column: 0px;
+        --dashboard-top: var(--dashboard-controls);
 
-        .main-body { padding-bottom: var(--mw-dashboard-footer); }
-        .app-footer { height: var(--mw-dashboard-footer); box-sizing: border-box; }
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(0, 1fr);
+        overflow: clip;
+        background: var(--general-section-1);
 
-        .mw-exec-bar {
-            inset: auto 0 0.7rem;
-            margin-inline: auto;
-            width: min(35rem, 40vw);
+        &:has(> .app-footer) { --dashboard-footer: 3.6rem; }
+        &:has(.run-panel__container.dc-drawer--right.dc-drawer--open) {
+            --dashboard-column: 36.6rem;
+            --dashboard-top: 0px;
+        }
+
+        > .app-header,
+        > .mw-premium-nav { grid-area: 1 / 1; }
+        > .shell-nav { grid-area: 2 / 1; }
+
+        > .main-body {
+            grid-area: 3 / 1;
+            padding: calc(var(--dashboard-inset) + var(--dashboard-top))
+                calc(var(--dashboard-inset) + var(--dashboard-column)) var(--dashboard-footer) 0;
+            background: transparent;
+            overflow: hidden;
+        }
+
+        > .mw-exec-bar {
+            grid-area: 3 / 1;
+            place-self: start end;
+            position: relative;
+            inset: auto;
+            margin: var(--dashboard-inset) var(--dashboard-inset) 0 0;
+        }
+
+        > .run-panel {
+            grid-area: 3 / 1;
+            position: relative;
+            height: auto;
+            margin: calc(var(--dashboard-inset) + var(--dashboard-controls)) 0 var(--dashboard-footer);
+            pointer-events: none;
+
+            > .run-panel__container.dc-drawer--right {
+                position: absolute;
+                top: 0 !important;
+                bottom: 0 !important;
+                height: auto !important;
+                left: calc(100% - 16px);
+                pointer-events: auto;
+
+                &.dc-drawer--open { left: calc(100% - 32px); }
+            }
+
+            > .dc-drawer:not(.dc-drawer--right):not(.dc-drawer--open) { display: none; }
         }
 
         .mw-exec-bar__ai {
-            --mw-orb-bottom: calc(var(--mw-dashboard-footer) / 2 - 36px);
-            --mw-orb-end: calc(77% - 36px);
-            scale: 0.62;
+            --mw-orb-end: calc(var(--dashboard-column) + 2rem);
+            --mw-orb-bottom: calc(var(--dashboard-footer) + 1.6rem);
         }
     }
 
     @media (width <= 768px) {
+        .shell-nav__item {
+            gap: clamp(4px, 1.25vw, 7px);
+            padding-inline: clamp(4px, 5vw - 13px, 11px);
+            font-size: clamp(12px, 3vw, 13px);
+        }
+
         .main-body { padding-bottom: var(--mw-exec-bar-height, 9.8rem); }
 
         // Use the available space on both sides of the phone drawer handle.
@@ -73,8 +126,8 @@
 
 .mw-dashboard-shell {
     --mw-dash-ink: #070e31;
-    --mw-dashboard-gap: clamp(1.2rem, min(2.5vw, 4.3dvh), 4.4rem);
-    --mw-card-gap: clamp(1rem, 1.34vw, 2.6rem);
+    --mw-dashboard-gap: clamp(16px, 2.2vh, 24px);
+    --mw-card-gap: clamp(10px, 1vw, 16px);
 
     position: relative;
     display: flex;
@@ -85,14 +138,15 @@
     flex: none;
     width: 100%;
     min-height: 100%;
-    padding: 0 2.6vw 4rem;
+    padding: 0 1.6rem 8rem;
     overflow: hidden auto;
     overscroll-behavior-y: contain;
-    background: #042d51 url('./dashboard-blue.webp') center top / 100% 100% no-repeat;
+    background: var(--general-section-1);
     scrollbar-width: thin;
-    scrollbar-color: #5689a9 #052943;
+    scrollbar-color: #91a6b9 transparent;
     font-family: Inter, Roboto, Arial, sans-serif;
 
+    > .mw-welcome,
     > .mw-dashboard-hero,
     > .mw-dashboard-signals,
     > .bot-list__container {
@@ -100,8 +154,13 @@
         flex: none;
     }
 
-    @media (width > 768px) and (max-height: 850px) {
-        --mw-dashboard-gap: clamp(16px, 2.4dvh, 22px);
+    @media (width > 768px) {
+        container: dashboard / inline-size;
+
+        .mw-dashboard-section-heading {
+            h2 { color: var(--text-prominent); }
+            > span { color: var(--text-general); font-weight: 500; }
+        }
     }
 
     @media (width <= 768px) {
@@ -109,6 +168,8 @@
         --mw-card-gap: clamp(8px, 2.4vw, 16px);
 
         padding: clamp(14px, 3.9vw, 24px) 3vw 3rem;
+        background: #042d51 url('./dashboard-blue.webp') center top / 100% 100% no-repeat;
+        scrollbar-color: #5689a9 #052943;
         > .mw-dashboard-hero { padding-inline: 1.3vw; }
     }
 }
