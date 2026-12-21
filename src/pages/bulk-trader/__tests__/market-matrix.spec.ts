@@ -73,6 +73,58 @@ describe('Bulk Trader digit scanner', () => {
         expect(await scan('R_10')).toBe(null);
     });
 
+    it('returns the first qualifying reply without waiting for slower or stronger markets', async () => {
+        const replies = new Map<string, (value: ReturnType<typeof sample>) => void>();
+        const feed = {
+            getTickHistory: (symbol: string) =>
+                new Promise<ReturnType<typeof sample>>(resolve => replies.set(symbol, resolve)),
+        };
+        const reports: string[] = [];
+        const result = scanDigits(
+            feed,
+            ['R_10', 'R_25', 'R_50', 'R_75'].map(market),
+            new AbortController().signal,
+            update => reports.push(update.market),
+            'first'
+        );
+        replies.get('R_25')!(sample(1));
+        const pick = await result;
+        expect([pick?.symbol, pick?.contract_type, pick?.barrier]).toEqual(['R_25', 'DIGITUNDER', 8]);
+        replies.get('R_10')!(sample(9));
+        replies.get('R_50')!(sample(8));
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(reports).toEqual(['R_25']);
+        expect(replies.size).toBe(3);
+    });
+
+    it('skips neutral, stale and failed samples during automatic entry', async () => {
+        const feed = { getTickHistory: async (symbol: string) => {
+            const history = sample(9);
+            if (symbol === 'R_10') history.times = history.times.map(t => t - 60);
+            if (symbol === 'R_25') history.prices = history.prices.map((_, i) => 100 + (i % 10) / 100);
+            if (symbol === 'R_50') throw new Error('timeout');
+            return history;
+        } };
+        const scan = (...names: string[]) =>
+            scanDigits(feed, names.map(market), new AbortController().signal, () => {}, 'first');
+        expect(await scan('R_10', 'R_25', 'R_50')).toBe(null);
+        expect((await scan('R_10', 'R_25', 'R_75'))?.symbol).toBe('R_75');
+    });
+
+    it('does not accept a matching reply after cancellation', async () => {
+        const controller = new AbortController();
+        const result = scanDigits(
+            { getTickHistory: async () => sample(9) },
+            [market('R_100')],
+            controller.signal,
+            () => {},
+            'first'
+        );
+        controller.abort();
+        expect(await result).toBe(null);
+    });
+
     it('ignores in-flight history and sends no more requests after Stop', async () => {
         const controller = new AbortController();
         let requests = 0;

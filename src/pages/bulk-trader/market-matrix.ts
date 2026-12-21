@@ -82,40 +82,58 @@ export async function scanDigits(
     feed: Pick<typeof public_market_feed, 'getTickHistory'>,
     markets: TActiveSymbol[],
     signal: AbortSignal,
-    report: (update: TProgress) => void
+    report: (update: TProgress) => void,
+    mode: 'best' | 'first' = 'best'
 ) {
     let next = 0;
     let completed = 0;
     let skipped = 0;
+    let matched = false;
     const readings: TPick[] = [];
 
     const best = () => readings.find(item => item.score > 0 && isFresh(item.epoch)) ?? null;
 
     // Keep at most three requests in flight. The feed owns the socket timeout.
     // A stopped scan must ignore late replies and never queue another request.
-    const worker = async () => {
-        while (!signal.aborted && next < markets.length) {
+    const worker = async (accept?: (pick: TPick) => void) => {
+        while (!signal.aborted && !matched && next < markets.length) {
             const market = markets[next++];
             const history = await feed.getTickHistory(market.underlying_symbol, SAMPLE).catch(() => null);
-            if (signal.aborted) return;
+            if (signal.aborted || matched) return;
             const pick = history && readMarket(market, history);
             if (pick) readings.push(pick);
             else skipped++;
             const name = market.underlying_symbol_name;
             readings.sort((a, b) => b.score - a.score || a.symbol.localeCompare(b.symbol));
+            const candidate = best();
             report({
                 market: name,
                 completed: ++completed,
                 skipped,
-                best: best(),
+                best: candidate,
                 line: pick ? `[INFO] Sampled ${name} (1,000 digits)` : `[WARNING] Skipped ${name} · data unavailable or stale`,
             });
+            if (signal.aborted) return;
+            if (accept && candidate) {
+                matched = true;
+                accept(candidate);
+                return;
+            }
             // Pace requests to the shared feed and keep the terminal readable.
             if (next < markets.length) await new Promise(resolve => setTimeout(resolve, 350));
         }
     };
 
-    await Promise.all(Array.from({ length: Math.min(3, markets.length) }, worker));
-    if (signal.aborted) return null;
-    return best();
+    const run = (accept?: (pick: TPick) => void) =>
+        Promise.all(Array.from({ length: Math.min(3, markets.length) }, () => worker(accept)));
+
+    if (mode === 'first') {
+        // Resolve on the first qualifying response. Outstanding history reads
+        // cannot be cancelled, but cannot report or start more work once matched.
+        return new Promise<TPick | null>((resolve, reject) => {
+            run(resolve).then(() => resolve(null), reject);
+        });
+    }
+    await run();
+    return signal.aborted ? null : best();
 }

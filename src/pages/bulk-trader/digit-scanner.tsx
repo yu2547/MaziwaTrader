@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { public_market_feed, TActiveSymbol } from '@/utils/market-data/public-market-feed';
 import { isFresh, RESULT_TTL_MS, scanDigits, scanMarkets, TPick, TProgress } from './market-matrix';
 import type { TSummary } from './scanner-batch';
@@ -7,7 +7,7 @@ import './digit-scanner.scss';
 
 type TProps = {
     account: TScannerAccount;
-    feed: typeof public_market_feed;
+    feed: Pick<typeof public_market_feed, 'getTickHistory'>;
     symbols: TActiveSymbol[];
     connected: boolean;
     initialStake: string;
@@ -16,6 +16,8 @@ type TProps = {
     onClose: () => void;
     onSelect: (pick: TPick, stake: number, count: number, place: boolean) => void;
 };
+
+type TScanMode = 'trade' | 'review';
 
 const Modal = ({ children, label, onClose, className }: {
     children: ReactNode;
@@ -103,12 +105,13 @@ const scanSound = (signal: AbortSignal) => {
 const DigitScanner = ({ account, feed, symbols, connected, initialStake, initialCount, duration, onClose, onSelect }: TProps) => {
     const [stake, setStake] = useState(initialStake);
     const [count, setCount] = useState(initialCount);
-    const [auto, setAuto] = useState(false);
-    const [running, setRunning] = useState(false);
+    const [phase, setPhase] = useState<'idle' | 'confirm' | TScanMode>('idle');
+    const running = phase === 'trade' || phase === 'review';
+    const confirming = phase === 'confirm';
     const [progress, setProgress] = useState<TProgress | null>(null);
     const [lines, setLines] = useState<string[]>([]);
     const [pick, setPick] = useState<TPick | null>(null);
-    const [reviewed, setReviewed] = useState(false);
+    const [canConfirm, setCanConfirm] = useState(false);
     const [notice, setNotice] = useState('');
     const [sound, setSound] = useState(true);
     const log = useRef<HTMLDivElement>(null);
@@ -132,12 +135,11 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
     const reset = useCallback((message: string) => {
         active.current?.abort();
         active.current = null;
-        setRunning(false);
-        setAuto(false);
+        setPhase('idle');
         setProgress(null);
         setLines([]);
         setPick(null);
-        setReviewed(false);
+        setCanConfirm(false);
         setNotice(message);
     }, []);
     const close = () => {
@@ -145,7 +147,7 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
         onClose();
     };
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const hide = () => {
             if (document.hidden) reset('Scan cleared while this page was hidden.');
         };
@@ -155,35 +157,48 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
             active.current?.abort();
         };
     }, [reset]);
+    // Protect the real-account confirmation and manual Place button from a
+    // second tap on the previous screen. No timer runs between a match and entry.
     useEffect(() => {
-        if (!pick || running) return;
+        if (!confirming && !pick) return;
+        const delay = window.setTimeout(() => setCanConfirm(true), 800);
+        return () => window.clearTimeout(delay);
+    }, [confirming, pick]);
+    useEffect(() => {
+        if (!pick) return;
         const expires = pick.epoch * 1000 + RESULT_TTL_MS;
         const id = window.setTimeout(() => reset('Result expired. Scan again.'), expires - Date.now());
-        // A tap meant for Stop as the last reply arrives must never place an order.
-        const delay = window.setTimeout(() => setReviewed(true), 800);
-        return () => {
-            window.clearTimeout(id);
-            window.clearTimeout(delay);
-        };
-    }, [pick, running, reset]);
+        return () => window.clearTimeout(id);
+    }, [pick, reset]);
     useEffect(() => {
         if (log.current) log.current.scrollTop = log.current.scrollHeight;
     }, [lines]);
 
     const select = (result: TPick, place: boolean) => {
-        if (error || submitted.current || (place && !valid_account)) return;
-        if (!isFresh(result.epoch)) return reset('Result expired. Scan again.');
+        if (error || submitted.current || document.hidden || (place && !valid_account)) return;
+        if (!(result.score > 0) || !isFresh(result.epoch)) return reset('No fresh match. No orders sent.');
         submitted.current = true;
         onSelect(result, amount, size, place);
     };
 
-    const start = async () => {
-        if (active.current || submitted.current || error) return;
+    const start = async (mode: TScanMode) => {
+        if (active.current || submitted.current || error || document.hidden || pick) return;
+        const automatic = mode === 'trade';
+        if (automatic && !valid_account) return;
+        if (automatic && account.kind === 'real') {
+            if (!confirming) {
+                setCanConfirm(false);
+                setPhase('confirm');
+                return;
+            }
+            if (!canConfirm) return;
+        }
         const controller = new AbortController();
         active.current = controller;
         const { signal } = controller;
         if (sound) scanSound(signal);
-        setRunning(true);
+        setCanConfirm(false);
+        setPhase(mode);
         setNotice('');
         setProgress(null);
         setLines([
@@ -197,55 +212,51 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
             `[INFO] Scanning ${markets.length} markets · 1,000 digits each`,
         ]);
         try {
-            // Start I/O immediately. When several replies arrive together,
-            // reveal them in order without changing the feed's request rate.
-            let display = new Promise<void>(resolve => window.setTimeout(resolve, 950));
-            const best = await scanDigits(feed, markets, signal, update => {
-                display = display.then(async () => {
-                    if (signal.aborted) return;
+            const best = await scanDigits(
+                feed,
+                markets,
+                signal,
+                update => {
                     setProgress(update);
                     setLines(current => [...current, update.line]);
-                    if (update.completed < markets.length) {
-                        await new Promise(resolve => window.setTimeout(resolve, 145));
-                    }
-                });
-            });
-            await display;
-            if (signal.aborted) return;
+                },
+                automatic ? 'first' : 'best'
+            );
+            if (signal.aborted || document.hidden) return;
             if (!best || !isFresh(best.epoch)) {
                 setNotice('No qualifying market with fresh data. No orders sent.');
                 return;
             }
-            const demo_batch = auto && account.kind === 'demo';
+            if (automatic) {
+                // Hand the locked ticket directly to the guarded batch path.
+                // Only a review scan can enter the expiring manual-pick state.
+                select(best, true);
+                return;
+            }
             setLines(current => [
                 ...current,
                 `[OK] Best market: ${best.name}`,
                 `[OK] Signal: ${best.label.toUpperCase()} · Last 1,000: ${best.full.toFixed(1)}% · Last 200: ${best.recent.toFixed(1)}%`,
                 `[INFO] Baseline: ${best.baseline}% · Past digits do not predict the next tick.`,
-                demo_batch
-                    ? `[STANDBY] Preparing ${trades} · watch Transactions`
-                    : '[STANDBY] Review the result before placing trades.',
+                '[STANDBY] Review the result before placing trades.',
             ]);
             setPick(best);
-            // Leave Stop active while the final market and signal are shown.
-            await new Promise(resolve => window.setTimeout(resolve, 750));
-            if (signal.aborted) return;
-            if (!isFresh(best.epoch)) return reset('Result expired. Scan again.');
-            if (demo_batch && !document.hidden) select(best, true);
         } catch {
             if (!signal.aborted) setNotice('Scan interrupted. Check the feed and try again.');
         } finally {
             if (active.current === controller) {
                 controller.abort();
                 active.current = null;
-                setRunning(false);
-                setAuto(false);
+                setPhase('idle');
             }
         }
     };
 
     const ready = pick !== null && !running;
-    const status = error || notice || (ready ? `${pick.name} · ${pick.label}` : 'Ready to scan for Over 2 / Under 8 digit pressure.');
+    const instruction = valid_account
+        ? 'Scan & trade places one batch on the first fresh Over 2 or Under 8 match.'
+        : 'Scan for Over 2 or Under 8. Sign in to trade.';
+    const status = error || notice || (ready ? `${pick.name} · ${pick.label}` : instruction);
     const standby = [
         '[INFO] Initializing AI market matrix…',
         connected ? '[OK] Synthetic stream linked' : '[INFO] Connecting to market feed…',
@@ -281,15 +292,15 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
                 </header>
                 <div className='mw-matrix__fields'>
                     <label>Stake
-                        <input type='number' inputMode='decimal' min='0.35' step='0.01' disabled={running || !!pick}
-                            value={stake} onChange={e => { setStake(e.target.value); setAuto(false); }} />
+                        <input type='number' inputMode='decimal' min='0.35' step='0.01' disabled={running || confirming || !!pick}
+                            value={stake} onChange={e => setStake(e.target.value)} />
                     </label>
                     <label>No. of bulk trades
-                        <input type='number' inputMode='numeric' min='1' max='100' step='1' disabled={running || !!pick}
-                            value={count} onChange={e => { setCount(e.target.value); setAuto(false); }} />
+                        <input type='number' inputMode='numeric' min='1' max='100' step='1' disabled={running || confirming || !!pick}
+                            value={count} onChange={e => setCount(e.target.value)} />
                     </label>
                 </div>
-                <div className='mw-matrix__terminal'>
+                <div className='mw-matrix__terminal' hidden={confirming}>
                     <div className='mw-matrix__line'>
                         <b>Markets</b>
                         <span>{pick?.name ?? progress?.market ?? (running ? 'Scanning live markets…' : 'Waiting for scan data…')}</span>
@@ -298,25 +309,31 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
                         {(lines.length ? lines : standby).map((line, i) => (
                             <div key={`${i}-${line}`} data-tone={line.split(']')[0].slice(1)}>{line}</div>
                         ))}
-                        {!running && !error && (
-                            !valid_account ? <div>[INFO] Sign in to place trades. Scanning is available.</div>
-                            : account.kind === 'demo' && !pick ? (
-                                <label className='mw-matrix__auto'>
-                                    <input type='checkbox' checked={auto} onChange={e => setAuto(e.target.checked)} />
-                                    Auto-place this demo batch · {ticket}
-                                </label>
-                            ) : <div data-tone='STANDBY'>[{account.kind.toUpperCase()}] {trades} · {ticket}</div>
+                        {valid_account && !error && (
+                            <div data-tone='STANDBY'>[{account.kind.toUpperCase()}] {trades} · {ticket}</div>
                         )}
                     </div>
                 </div>
-                {running ? (
+                {confirming ? (
+                    <section className='mw-matrix__confirm' aria-label='Confirm real trades' role='alert'>
+                        <h3>Real account · {account.id}</h3>
+                        <p>{trades} × {amount.toFixed(2)} {account.currency} · {ticket}</p>
+                        <p>
+                            The first qualifying market will trigger one batch of Over 2 or Under 8 trades immediately.
+                            You could lose the full {total} {account.currency}.
+                        </p>
+                        <p>If no market qualifies, the scan ends without placing a trade.</p>
+                    </section>
+                ) : running ? (
                     <div className='mw-matrix__progress'>
                         <div className='mw-matrix__line'><b>Digit scan</b><b>{progress_pct}%</b></div>
                         <progress aria-label='Digit scan' max='100' value={progress_pct} />
                         <p aria-live='polite'>
-                            {progress?.best
-                                ? `Best so far: ${progress.best.name} · ${progress.best.label}`
-                                : `Checking ${markets.length} volatility markets…`}
+                            {phase === 'trade'
+                                ? `Waiting for the first qualifying market · ${trades} · ${ticket}`
+                                : progress?.best
+                                  ? `Best so far: ${progress.best.name} · ${progress.best.label}`
+                                  : `Checking ${markets.length} volatility markets…`}
                         </p>
                     </div>
                 ) : (
@@ -325,14 +342,28 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
                         {!!progress?.skipped && ` · ${progress.skipped} skipped`}
                     </div>
                 )}
-                {running ? (
+                {confirming ? (
+                    <>
+                        <button
+                            type='button'
+                            className='mw-matrix__action'
+                            disabled={!canConfirm || !!error}
+                            onClick={() => start('trade')}
+                        >
+                            Confirm &amp; scan · real · {total} {account.currency}
+                        </button>
+                        <div className='mw-matrix__choices'>
+                            <button type='button' onClick={() => reset('')}>Cancel</button>
+                        </div>
+                    </>
+                ) : running ? (
                     <button type='button' className='mw-matrix__action' onClick={() => reset('Scanner stopped. No orders sent.')}>
                         Stop scanner
                     </button>
                 ) : ready ? (
                     <>
                         {valid_account && (
-                            <button type='button' className='mw-matrix__action' disabled={!reviewed} onClick={() => select(pick, true)}>
+                            <button type='button' className='mw-matrix__action' disabled={!canConfirm} onClick={() => select(pick, true)}>
                                 Place {trades} · {pick.label} · {account.kind} · {total} {account.currency}
                             </button>
                         )}
@@ -341,9 +372,20 @@ const DigitScanner = ({ account, feed, symbols, connected, initialStake, initial
                             <button type='button' onClick={() => reset('')}>New scan</button>
                         </div>
                     </>
+                ) : valid_account ? (
+                    <>
+                        <button type='button' className='mw-matrix__action' onClick={() => start('trade')} disabled={!!error}>
+                            Scan &amp; trade · {account.kind}{!error && ` · ${trades} · ${total} ${account.currency}`}
+                        </button>
+                        <div className='mw-matrix__choices'>
+                            <button type='button' onClick={() => start('review')} disabled={!!error}>
+                                Scan only · best market
+                            </button>
+                        </div>
+                    </>
                 ) : (
-                    <button type='button' className='mw-matrix__action' onClick={start} disabled={!!error}>
-                        {auto ? `Scan & place ${trades} · demo · ${total} ${account.currency}` : 'Scan for best market'}
+                    <button type='button' className='mw-matrix__action' onClick={() => start('review')} disabled={!!error}>
+                        Scan for best market
                     </button>
                 )}
             </div>

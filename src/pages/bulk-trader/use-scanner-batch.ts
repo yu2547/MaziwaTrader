@@ -63,8 +63,13 @@ export function useScannerBatch(account: TScannerAccount, getAccount: () => TSca
                 const live = api_base.account_info as {
                     loginid?: string;
                     currency?: string;
-                    is_virtual?: boolean | number;
+                    is_virtual?: boolean | number | string;
                 };
+                // Missing or blank flags must never be interpreted as a real account.
+                const flag = live?.is_virtual;
+                const matchesKind = kind === 'demo'
+                    ? flag === 1 || flag === true || flag === '1'
+                    : flag === 0 || flag === false || flag === '0';
                 return (
                     batch.current === current &&
                     selected.id === id &&
@@ -72,7 +77,7 @@ export function useScannerBatch(account: TScannerAccount, getAccount: () => TSca
                     selected.currency === currency &&
                     live?.loginid === id &&
                     live.currency === currency &&
-                    (kind === 'demo' ? Number(live.is_virtual) === 1 : Number(live.is_virtual) === 0) &&
+                    matchesKind &&
                     feedConnectionState$.getValue() === 'open' &&
                     !document.hidden &&
                     isFresh(epoch)
