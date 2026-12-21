@@ -1,12 +1,13 @@
 .mw-dashboard-signals {
     box-sizing: border-box;
     width: 100%;
-    padding: clamp(14px, 1.3vw, 24px);
-    border: 1px solid #ceefff;
-    border-radius: clamp(12px, 1vw, 18px);
-    background: linear-gradient(130deg, #e2f5ff, #dff6ff);
-    color: var(--mw-dash-ink);
-    box-shadow: 0 0.5rem 1.5rem rgb(0 14 42 / 18%);
+    max-width: 136rem;
+    padding: 1.5rem 1.8rem;
+    border: 1px solid #cce7e9;
+    border-radius: 1.5rem;
+    background: linear-gradient(130deg, #f0f9f9, #e9f7f8);
+    color: #14283a;
+    box-shadow: 0 0.3rem 1.1rem rgb(15 56 69 / 6%);
 
     &__heading {
         display: flex;
@@ -14,24 +15,21 @@
         align-items: center;
         gap: 0.8rem;
         flex-wrap: wrap;
-        margin-bottom: clamp(12px, 1.15vw, 22px);
     }
 
     h2 {
         display: flex;
         align-items: center;
-        gap: clamp(10px, 1vw, 18px);
-        font-size: clamp(20px, 1.85vw, 35px);
-        letter-spacing: -0.025em;
-        line-height: 1.2;
+        gap: 1rem;
+        font-size: 2.2rem;
         margin: 0;
         font-weight: 800;
-        color: var(--mw-dash-ink);
+        color: #14283a;
     }
 
     &__radar {
-        width: 1.65em;
-        height: 1.32em;
+        width: 3.5rem;
+        height: 2.8rem;
         flex: none;
         color: #91a6ad;
         overflow: visible;
@@ -58,11 +56,10 @@
 
     &__count {
         border-radius: 2rem;
-        padding: 0.5em 1.05em;
-        background: #b4f6e4;
-        color: #053752;
-        font-size: clamp(13px, 1.12vw, 20px);
-        line-height: 1.1;
+        padding: 0.65rem 1.1rem;
+        background: #d1f0ed;
+        color: #087b81;
+        font-size: 1.15rem;
         font-weight: 700;
         white-space: nowrap;
     }
@@ -76,9 +73,8 @@
 
     &__grid {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        align-items: start;
-        gap: var(--mw-card-gap);
+        grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+        gap: 1.1rem;
         width: 100%;
         max-width: 100%;
         margin: 0;
@@ -103,17 +99,17 @@
 }
 
 .mw-dashboard-signal {
-    container-type: inline-size;
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
     min-width: 0;
-    padding: clamp(7px, 0.69vw, 13px) clamp(12px, 1.1vw, 21px);
-    border: 1px solid #bfdef1;
-    border-radius: 1.1rem;
+    padding: 1.1rem 1.25rem;
+    border: 1px solid #bfe0df;
+    border-radius: 1.35rem;
     background: #fff;
     box-shadow: 0 0.3rem 1rem rgb(10 46 63 / 6%);
 
+    &__top,
     &__frequency {
         display: flex;
         justify-content: space-between;
@@ -121,80 +117,33 @@
         gap: 1rem;
     }
 
+    &__rank {
+        color: #a47b00;
+        font-size: 1.05rem;
+        font-weight: 800;
+    }
+
     h3 {
-        margin: 0;
-        font: inherit;
-    }
-
-    &__summary {
-        display: grid;
-        grid-template-columns: auto minmax(0, 1fr);
-        align-items: center;
-        gap: 0.55rem clamp(9px, 0.78vw, 16px);
-        width: 100%;
-        min-height: 44px;
-        background: transparent;
-        border: 0;
-        border-radius: 0.4rem;
-        padding: 0;
-        cursor: pointer;
-        font: inherit;
-        font-family: Roboto, Arial, sans-serif;
-        text-align: start;
-        color: var(--mw-dash-ink);
-
-        &:focus-visible { outline: 2px solid #036bd9; outline-offset: 3px; }
-        &:hover .mw-dashboard-signal__details { text-decoration: underline; }
-    }
-
-    &__name {
-        grid-column: 1 / -1;
-        font-size: clamp(14px, 1.25vw, 23px);
-        letter-spacing: -0.012em;
+        margin: 0.1rem 0 0.25rem;
+        font-size: 1.35rem;
         line-height: 1.3;
-        font-weight: 700;
+        font-weight: 800;
         overflow-wrap: anywhere;
     }
 
     &__tag {
-        background: #bcfae7;
-        color: #006c53;
-        padding: 0.35em 0.82em;
+        border: 1px solid #a9dcda;
+        background: #e6f8f7;
+        color: #138f95;
+        padding: 0.25rem 0.65rem;
         border-radius: 2rem;
         white-space: nowrap;
-        font-size: clamp(12px, 1.03vw, 19px);
-        line-height: 1.2;
+        font-size: 0.95rem;
         font-weight: 700;
-
-        &[data-side='DIGITODD'], &[data-side='PUT'] {
-            background: #ffdadc;
-            color: #bd172e;
-        }
-
-        &[data-side='DIGITUNDER'] {
-            background: #fff2ca;
-            color: #875800;
-        }
-    }
-
-    &__details {
-        padding-inline-start: clamp(10px, 0.92vw, 18px);
-        border-inline-start: 1px solid #95c4d9;
-        color: #006f70;
-        font-size: clamp(12px, 1vw, 18px);
-        font-weight: 500;
-        line-height: 1.35;
-        overflow-wrap: anywhere;
-    }
-
-    // Use one line only when the actual card has space for all three fields.
-    @container (min-width: 310px) {
-        &__summary { grid-template-columns: minmax(0, 1fr) auto auto; }
-        &__name { grid-column: auto; }
     }
 
     &__frequency {
-        font-size: 1.25rem;
+        font-size: 1.05rem;
 
         strong {
             color: #111;
@@ -218,7 +167,7 @@
 
     &__stats {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 0.35rem 0.5rem;
 
         > div {
@@ -228,11 +177,11 @@
             background: #f2f3f4;
             padding: 0.45rem 0.6rem;
             border-radius: 0.4rem;
-            font-size: 1.2rem;
+            font-size: 0.95rem;
         }
 
         span {
-            color: #43586b;
+            color: #8a9399;
         }
 
         strong {
@@ -240,15 +189,25 @@
         }
     }
 
+    &__details {
+        align-self: center;
+        width: fit-content;
+        background: transparent;
+        border: none;
+        color: #3789c8;
+        cursor: pointer;
+        padding: 0.35rem;
+        font-size: 0.95rem;
+    }
+
     &__more {
         padding: 0.55rem 0.7rem;
         border-radius: 0.45rem;
         background: #f1f3f4;
-        font-size: 1.2rem;
+        font-size: 0.95rem;
         line-height: 1.5;
-        color: #405469;
-        text-align: start;
-        overflow-wrap: anywhere;
+        color: #62727e;
+        text-align: left;
     }
 
     &__load {
@@ -257,7 +216,7 @@
         min-height: 3.35rem;
         border: 0;
         border-radius: 0.65rem;
-        background: #007b78;
+        background: #43b8b5;
         color: #fff;
         font-weight: 700;
         font-size: 1.3rem;
@@ -265,14 +224,14 @@
         box-shadow: 0 0.35rem 0.9rem rgb(0 173 178 / 16%);
 
         &:hover:not(:disabled) {
-            background: #006668;
+            background: #249e9c;
         }
 
         &--odd {
-            background: #af4b00;
+            background: #d96b00;
 
             &:hover:not(:disabled) {
-                background: #893c00;
+                background: #b85700;
             }
         }
 
@@ -363,61 +322,66 @@
 
 @media (width <= 768px) {
     .mw-dashboard-signals {
-        padding: clamp(10px, 2.65vw, 18px) clamp(8px, 2.25vw, 15px) clamp(12px, 3.35vw, 20px);
+        padding: 1.1rem;
 
         &__heading {
             gap: 0.5rem;
-            margin-bottom: clamp(8px, 2.5vw, 15px);
         }
 
         h2 {
-            font-size: clamp(13px, 4.15vw, 22px);
+            font-size: 1.8rem;
             gap: 0.55rem;
         }
 
         &__radar {
-            width: 1.72em;
-            height: 1.38em;
+            width: 2.9rem;
+            height: 2.35rem;
         }
 
         &__count {
-            font-size: clamp(10px, 2.75vw, 14px);
-            padding: 0.45em 0.85em;
+            font-size: 1.15rem;
+            padding: 0.5rem 0.7rem;
         }
 
         &__grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: clamp(7px, 1.95vw, 14px);
+            gap: 0.75rem;
+            width: 100%;
+            max-width: 100%;
         }
     }
 
     .mw-dashboard-signal {
-        padding: 0.7rem clamp(0.7rem, 2.25vw, 1.3rem);
+        padding: 0.82rem 0.85rem;
+        gap: 0.48rem;
 
-        &__summary {
-            gap: 0.4rem clamp(0.6rem, 2vw, 1.1rem);
-            grid-template-columns: auto minmax(0, 1fr);
+        h3 {
+            font-size: 1.15rem;
         }
 
-        &__name {
-            grid-column: 1 / -1;
-            font-size: clamp(11px, 3.15vw, 16px);
-            align-self: end;
+        &__rank,
+        &__frequency,
+        &__details {
+            font-size: 0.9rem;
         }
 
         &__tag {
-            padding: 0.4rem clamp(0.7rem, 2.3vw, 1rem);
-            font-size: clamp(10px, 2.85vw, 14px);
+            padding: 0.2rem 0.45rem;
+            font-size: 0.85rem;
         }
 
-        &__details {
-            padding-inline-start: clamp(0.6rem, 2vw, 1.1rem);
-            font-size: clamp(10px, 2.7vw, 14px);
+        &__stats {
+            gap: 0.3rem;
+
+            > div {
+                padding: 0.35rem 0.4rem;
+                font-size: 0.82rem;
+            }
         }
 
         &__load {
-            min-height: 40px;
-            font-size: 1.2rem;
+            min-height: 3rem;
+            font-size: 1rem;
         }
     }
 }
