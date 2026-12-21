@@ -47,6 +47,7 @@ dialog.mw-matrix {
         letter-spacing: 1.2px;
         text-transform: uppercase;
         text-align: start;
+        overflow-wrap: anywhere;
         color: #021219;
     }
 }
@@ -197,15 +198,20 @@ dialog.mw-matrix {
         [data-tone='STANDBY'] { color: #62f8a2; }
     }
 
-    .mw-matrix__auto {
-        display: flex;
-        gap: 6px;
-        align-items: center;
-        color: #bafbee;
-        min-height: 19px;
-        cursor: pointer;
+    .mw-matrix__confirm {
+        display: grid;
+        gap: 8px;
+        padding: 12px;
+        border: 1px solid #94682d;
+        border-radius: 3px;
+        background: #1a140b;
+        color: #ffedce;
+        font-size: 13px;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
 
-        input { accent-color: #23dada; width: 15px; height: 15px; flex: none; }
+        h3 { color: #ffd565; margin: 0; font-size: 14px; }
+        p:first-of-type { font-weight: 700; color: white; }
     }
 
     .mw-matrix__status {
@@ -265,7 +271,6 @@ dialog.mw-matrix {
             line-height: 1.4;
             &[data-expanded='true'] { height: 184px; }
         }
-        .mw-matrix__auto { min-height: 40px; }
         .mw-matrix__status, .mw-matrix__line { font-size: 11px; }
         button.mw-matrix__action { min-height: 46px; padding: 8px; letter-spacing: 0.7px; }
         .mw-matrix__choices button { min-height: 42px; }
