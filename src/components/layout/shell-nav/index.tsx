@@ -1,5 +1,5 @@
 
-import { startTransition } from 'react';
+import { startTransition, useEffect, useRef } from 'react';
 import { observer } from 'mobx-react-lite';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { DBOT_TABS, TAB_IDS } from '@/constants/bot-contents';
@@ -40,7 +40,7 @@ const ICON_PROPS = {
 const NavigationIcon = ({
     kind,
 }: {
-    kind: 'home' | 'settings' | 'search' | 'tradingview';
+    kind: 'home' | 'settings' | 'search' | 'auto' | 'tradingview';
 }) => (
     <svg
         width='22'
@@ -72,6 +72,13 @@ const NavigationIcon = ({
             <>
                 <circle cx='10.7' cy='10.7' r='7' />
                 <path d='m16 16 5 5' />
+            </>
+        )}
+
+        {kind === 'auto' && (
+            <>
+                <path d='M3 9a9.5 9.5 0 0 1 16-4l2 2m0-4v4h-4M21 15a9.5 9.5 0 0 1-16 4l-2-2m0 4v-4h4' />
+                <path d='m13 6-5 7h4l-1 5 5-7h-4z' />
             </>
         )}
 
@@ -138,6 +145,12 @@ icon: (
         icon: <NavigationIcon kind='search' />,
         label: <Localize i18n_default_text='Analysis Tool' />,
         tab_index: DBOT_TABS.ANALYSIS_TOOL,
+    },
+    {
+        kind: 'route',
+        icon: <NavigationIcon kind='auto' />,
+        label: <Localize i18n_default_text='Auto Trades' />,
+        path: '/auto-trades',
     },
     {
         kind: 'route',
@@ -234,6 +247,18 @@ const ShellNav = observer(() => {
     const { pathname } = useLocation();
 
     const is_index_route = pathname === '/';
+    const autoTab = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        if (pathname !== '/auto-trades') return;
+        const showTab = () => autoTab.current?.scrollIntoView?.({
+            block: 'nearest',
+            inline: window.innerWidth <= 768 ? 'center' : 'nearest',
+        });
+        showTab();
+        window.addEventListener('resize', showTab);
+        return () => window.removeEventListener('resize', showTab);
+    }, [pathname]);
 
     const goToTab = (tab_index: number) => {
         // Keep React's safe transition behavior for lazy-loaded tabs.
@@ -283,6 +308,7 @@ const ShellNav = observer(() => {
                     return (
                         <button
                             key={key}
+                            ref={destination.kind === 'route' && destination.path === '/auto-trades' ? autoTab : undefined}
                             type='button'
                             className={`shell-nav__item${
                                 is_active ? ' shell-nav__item--active' : ''

@@ -26,6 +26,7 @@ const BulkTrader = lazy(() => import('../pages/bulk-trader'));
 const ManualTrader = lazy(() => import('../pages/manual-trader'));
 const TradingViewPage = lazy(() => import('../pages/trading-view'));
 const DTrader = lazy(() => import('../pages/dtrader'));
+const AutoTrades = lazy(() => import('../pages/auto-trades'));
 const CopyTrading = lazy(() => import('../pages/copy-trading'));
 
 const { TRANSLATIONS_CDN_URL, R2_PROJECT_NAME, CROWDIN_BRANCH_NAME } = process.env;
@@ -125,6 +126,7 @@ const router = createBrowserRouter(
                 }
                 errorElement={<RouteErrorBoundary />}
             />
+            <Route path='auto-trades' element={page(<AutoTrades />)} errorElement={<RouteErrorBoundary />} />
             <Route path='copy-trading' element={page(<CopyTrading />)} errorElement={<RouteErrorBoundary />} />
         </Route>
     )
