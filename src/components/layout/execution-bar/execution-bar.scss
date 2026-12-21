@@ -74,10 +74,46 @@ $mw-ai-white: #faf2fb; // lettering
     // their normal corner above the bar.
     body:has(.run-panel__container--mobile) {
         $bar: var(--mw-exec-bar-height, #{$exec-bar-height});
-        $safe: env(safe-area-inset-bottom, 0px);
         $stats: var(--mw-run-stats-height, 16rem);
 
-        --mw-orb-bottom: calc(#{$bar} + #{$safe} + #{$stats} + 1.2rem);
+        // The measured bar height already includes the bottom safe area.
+        --mw-orb-bottom: calc(#{$bar} + #{$stats} + 1.2rem);
+
+        // Keep the disclaimer available beside the statistics help link.
+        .mw-exec-bar__disclaimer {
+            bottom: calc(#{$bar} + #{$stats} - 3.4rem);
+            inset-inline-start: 0;
+
+            @media (width >= 520px) and (height <= 500px) {
+                inset-inline-start: 62%;
+            }
+
+            .risk-disclaimer-pill {
+                height: 3.4rem;
+                background: transparent;
+                color: var(--text-general);
+                font-size: 1.1rem;
+                font-weight: 500;
+                text-decoration: underline dotted;
+                text-underline-offset: 2px;
+                box-shadow: none;
+            }
+        }
+
+        // Leave the prices visible. On short screens the controls need this space.
+        @media (height >= 540px) {
+            .mw-exec-bar__ai {
+                --mw-orb-min-top: calc(var(--mw-run-header-height, 5rem) + 9rem);
+                --mw-orb-max-top: calc(100dvh - var(--mw-orb-bottom) - 72px);
+
+                inset-inline: 0.25rem auto;
+                z-index: 10;
+            }
+        }
+
+        .mw-exec-bar__ai-hint {
+            display: none;
+        }
     }
 }
 
@@ -343,11 +379,7 @@ $mw-ai-white: #faf2fb; // lettering
         color: rgb(210 214 240 / 82%);
     }
 
-    // Phone Risk Disclaimer. Fixed at one height in both states, as in the
-    // reference: collapsed it sits just above the chevron row; open, that row
-    // is gone and the pill lies over the statistics' lower-left corner, which
-    // is exactly where the reference puts it. Its dialog is portalled, so this
-    // does not contain it.
+    // The phone disclaimer sits above the chevron when the panel is closed.
     // z-index 10, the same as the sheet and the Entry Scanner, rather than one
     // above them: at equal z-index the later element in the page paints on top,
     // and this is rendered after the run panel but before the scanner - so it

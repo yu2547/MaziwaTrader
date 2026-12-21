@@ -384,6 +384,38 @@ const RunPanelContent = observer(() => {
     }, [is_sheet_closing]);
 
     const is_sheet_shown = is_drawer_open || is_sheet_closing;
+    const sheet_ref = React.useRef<HTMLDivElement>(null);
+    const show_mobile_sheet = !isDesktop && is_sheet_shown && active_tour !== 'bot_builder';
+
+    // The classic and OAuth account bars have different heights. Keep the
+    // sheet aligned when the active bar resizes or is replaced during sign-in.
+    React.useLayoutEffect(() => {
+        const sheet = sheet_ref.current;
+        const layout = sheet?.parentElement;
+        if (!show_mobile_sheet || !sheet || !layout) return;
+
+        let account_bar: HTMLElement | null | undefined;
+        const measure = () => {
+            layout.style.setProperty('--mw-run-header-height', `${account_bar?.offsetHeight ?? 0}px`);
+        };
+        const resize = new ResizeObserver(measure);
+        const watchHeader = () => {
+            const current = layout.querySelector<HTMLElement>(':scope > :is(.app-header, .mw-premium-nav)');
+            if (current === account_bar) return;
+            resize.disconnect();
+            account_bar = current;
+            if (account_bar) resize.observe(account_bar, { box: 'border-box' });
+            measure();
+        };
+        watchHeader();
+        const changes = new MutationObserver(watchHeader);
+        changes.observe(layout, { childList: true });
+        return () => {
+            changes.disconnect();
+            resize.disconnect();
+            layout.style.removeProperty('--mw-run-header-height');
+        };
+    }, [show_mobile_sheet]);
 
     const content = (
         <DrawerContent
@@ -425,8 +457,9 @@ const RunPanelContent = observer(() => {
     return (
         <>
             <div
+                ref={sheet_ref}
                 className={
-                    !isDesktop && is_sheet_shown
+                    show_mobile_sheet
                         ? classNames('run-panel__container--mobile', {
                               'run-panel__container--closing': is_sheet_closing,
                           })

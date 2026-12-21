@@ -139,7 +139,13 @@ const useDraggableOrb = ({ onActivate, storage_key }: { onActivate: () => void; 
         position,
         /** Inline offsets once the orb has been moved, and nothing before that. */
         style: position
-            ? { bottom: 'auto', left: position.x, right: 'auto', top: position.y }
+            ? {
+                  bottom: 'auto',
+                  left: position.x,
+                  right: 'auto',
+                  // Let an open phone panel protect its controls without changing the saved position.
+                  top: `clamp(var(--mw-orb-min-top, 0px), ${position.y}px, var(--mw-orb-max-top, 100vh))`,
+              }
             : (undefined as React.CSSProperties | undefined),
     };
 };
