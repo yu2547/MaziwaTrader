@@ -5,6 +5,7 @@ import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { contractStatus, info, log } from '../utils/broadcast';
 import { isSignalSniperFastExecution } from '../utils/fast-bot-execution';
+import { noteSniperCall } from '../utils/signal-sniper-traffic';
 import { submitSignalSniperPurchase } from '../utils/signal-sniper-purchase';
 import { doUntilDone, getUUID, recoverFromError, tradeOptionToBuy } from '../utils/helpers';
 import { canPurchase, markPurchased } from '../utils/run-pacing';
@@ -187,6 +188,7 @@ export default Engine =>
                 this.tradeOptions === options &&
                 (!hasQuote || this.getPurchaseReference() === reference);
             const refreshQuote = template ? async () => {
+                noteSniperCall(api);
                 const reply = await api.send(template);
                 const echo = reply?.echo_req;
                 // Only a correlated quote for the same exact market, side,
@@ -206,7 +208,7 @@ export default Engine =>
                 send: request => api.send(request),
                 refreshQuote,
                 mayPurchase,
-                onAttempt: () => markTiming('buy_sent'),
+                onAttempt: () => markTiming('buy_sent', { requests: noteSniperCall(api) }),
             }).then(response => {
                 if (response) onSuccess(response);
             }).finally(() => {

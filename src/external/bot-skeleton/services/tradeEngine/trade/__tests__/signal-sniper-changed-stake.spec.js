@@ -1,10 +1,11 @@
 import { api_base } from '../../../api/api-base';
 import Proposal from '../Proposal';
+import { noteSniperCall } from '../../utils/signal-sniper-traffic';
 
 jest.mock('../../../api/api-base', () => ({ api_base: {} }));
 jest.mock('../../utils/run-pacing', () => ({ canPurchase: () => true, isSlowExecution: () => false }));
-jest.mock('../../utils/run-timing', () => ({ markTiming: () => {} }));
-jest.mock('../../utils/helpers', () => ({ getUUID: () => String(Math.random()) }));
+jest.mock('../../utils/run-timing', () => ({ markTiming: () => {}, recordSignalSniperSettlement: () => {} }));
+jest.mock('../../utils/helpers', () => ({ getUUID: () => String(Math.random()), doUntilDone: fn => Promise.resolve(fn()) }));
 jest.mock('../state/actions', () => ({ clearProposals: () => ({ type: 'CLEAR' }) }));
 jest.mock('../../../../utils/observer', () => ({}));
 jest.mock('@deriv-com/translations', () => ({}));
@@ -174,6 +175,129 @@ test('expired or missing same-stake quotes require fresh pricing after settlemen
     await Promise.resolve();
     finish(100);
     expect(engine.isNewTradeOption({ amount: 100 })).toBe(true);
+    expect(engine.useNextStakeQuote()).toBe(false);
+    expect(engine.data.proposals).toEqual([]);
+});
+
+const prepare = (side = 'DIGITEVEN') => {
+    const context = setup();
+    const { engine, template } = context;
+    engine.fast_bot_purchase_type = side;
+    template.contract_type = side;
+    template.passthrough.contract_type = side;
+    engine.sniperSettlement = {};
+    engine.expectedContractId = id => String(id) === String(engine.contractId);
+    engine.getPipSize = () => 2;
+    engine.renewProposalsOnPurchase();
+    return context;
+};
+const expired = { contract_id: 42, is_expired: 1, is_sold: 0, exit_spot: '12.30' };
+
+test('the FAST watcher requests one isolated quote per expiry and preserves trailing zeroes on both sides', async () => {
+    for (const [side, spot, next] of [
+        ['DIGITEVEN', 12.3, 100], ['DIGITEVEN', '12.31', 200],
+        ['DIGITODD', '12.30', 200], ['DIGITODD', 12.31, 100],
+    ]) {
+        const { engine, calls, finish } = prepare(side);
+        expect(calls.length).toBe(0);
+        engine.prepareExpiredQuote({ ...expired, exit_spot: spot });
+        engine.prepareExpiredQuote({ ...expired, exit_spot: spot });
+        await Promise.resolve();
+        expect(calls.map(r => [r.proposal, r.amount, r.buy])).toEqual([[1, next, undefined]]);
+        expect(engine.data.proposals).toEqual([]);
+        expect(engine.contractId).toBe(42);
+        finish(next);
+        expect(engine.useNextStakeQuote()).toBe(true);
+        expect(engine.selectProposal(side).askPrice).toBe(next);
+        expect(engine.useNextStakeQuote()).toBe(false);
+    }
+});
+
+test('a different stake from the strategy always overrides the price hint', async () => {
+    const { engine, calls, finish } = prepare();
+    engine.prepareExpiredQuote(expired);
+    await Promise.resolve();
+    expect(calls[0].amount).toBe(100);
+    finish(200);
+    expect(engine.useNextStakeQuote()).toBe(false);
+    expect(engine.data.proposals).toEqual([]);
+});
+
+test('one-tick entry is a price hint only with a matching expiry epoch', async () => {
+    const { engine, calls } = prepare();
+    const contract = { ...expired, exit_spot: undefined, entry_spot: '11.27', entry_spot_time: 17 };
+    engine.prepareExpiredQuote({ ...contract, date_expiry: 18 });
+    expect(calls.length).toBe(0);
+    engine.prepareExpiredQuote({ ...contract, date_expiry: 17 });
+    expect(calls.map(r => r.amount)).toEqual([200]);
+});
+
+test('rejects premature, mismatched, insufficient and stale hints without any purchase or pricing burst', () => {
+    for (const delta of [
+        { contract_id: 43 }, { is_expired: '0' }, { is_sold: 1 }, { exit_spot: null },
+        { exit_spot: '12.345' }, { exit_spot: 'NaN' }, { exit_spot: -4 }, { pip_size: -1 },
+        { underlying_symbol: 'R_25' }, { contract_type: 'DIGITODD' },
+    ]) {
+        const { engine, calls } = prepare();
+        engine.prepareExpiredQuote({ ...expired, ...delta });
+        expect(calls.length).toBe(0);
+    }
+    const { engine, calls } = prepare();
+    engine.getPipSize = () => undefined;
+    engine.prepareExpiredQuote(expired);
+    expect(calls.length).toBe(0);
+    api_base.account_info.loginid = 'another';
+    engine.prepareExpiredQuote({ ...expired, pip_size: 2 });
+    expect(calls.length).toBe(0);
+});
+
+test('high trading traffic leaves room for normal prices and buys by suppressing optional quotes', () => {
+    const { engine, calls, finish } = prepare();
+    for (let i = 0; i < 74; i++) noteSniperCall(api_base.api);
+    engine.prepareExpiredQuote(expired);
+    expect(calls.length).toBe(0);
+    finish(100);
+    expect(engine.useNextStakeQuote()).toBe(false);
+});
+
+test('a deferred request only sends a fresh quote if the same run, socket, account and template remain active', async () => {
+    jest.useFakeTimers();
+    try {
+        for (const change of ['stop', 'socket', 'account', 'template', 'cleanup', 'none']) {
+            const { engine, calls, finish } = prepare();
+            let cleanup;
+            api_base.pushSubscription = handler => { cleanup = handler; };
+            finish(100);
+            for (let i = 0; i < 76; i++) noteSniperCall(api_base.api);
+            engine.requestProposals();
+            expect(calls.length).toBe(0);
+            if (change === 'stop') engine.$scope = { stopped: true };
+            if (change === 'socket') api_base.api = {};
+            if (change === 'account') api_base.account_info.loginid = 'another';
+            if (change === 'template') engine.proposal_templates = [{ ...engine.proposal_templates[0] }];
+            if (change === 'cleanup') cleanup.unsubscribe();
+            jest.advanceTimersByTime(59999);
+            expect(calls.length).toBe(0);
+            jest.advanceTimersByTime(1);
+            await Promise.resolve();
+            expect(calls.length).toBe(change === 'none' ? 1 : 0);
+            if (change === 'none') {
+                expect(calls[0].proposal).toBe(1);
+                expect(calls[0].buy).toBe(undefined);
+            }
+            cleanup.unsubscribe();
+        }
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test('an already prepared price is discarded when fresh demand would exceed the budget', async () => {
+    const { engine, finish } = prepare();
+    engine.prepareExpiredQuote(expired);
+    await Promise.resolve();
+    finish(100);
+    for (let i = 0; i < 76; i++) noteSniperCall(api_base.api);
     expect(engine.useNextStakeQuote()).toBe(false);
     expect(engine.data.proposals).toEqual([]);
 });

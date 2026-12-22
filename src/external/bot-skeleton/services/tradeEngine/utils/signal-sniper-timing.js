@@ -27,6 +27,7 @@ const fields = [
     'status_stream_requests', 'status_stream_ack_ms', 'status_request_count',
     'status_rate_limits', 'first_recovery_reason', 'status_max_defer_ms',
     'buy_to_sell_event_ms', 'sell_event_to_sold_ms',
+    'next_quote_plan', 'advance_requests_for_next', 'live_quote_attempts', 'quote_budget_wait_ms', 'sniper_calls_60s_peak', 'expiry_to_sold_ms',
 ];
 
 // Broker epochs are optional and generally second precision. Do not infer
@@ -78,6 +79,7 @@ export const createSignalSniperTimingRecorder = ({
         firstLookup: null, secondLookup: null, firstLookupReply: null, lookupRequests: 0,
         soldReceived: null, soldSource: null, statusUpdates: 0,
         streamRequests: 0, streamRequest: null, streamAck: null, rateLimits: 0, recoveryReason: null, maxDefer: 0,
+        nextQuotePlan: null, nextQuoteRequests: 0, callsPeak: null,
         brokerEntry: null, brokerExit: null, brokerExpiry: null, brokerSell: null,
     });
 
@@ -123,6 +125,12 @@ export const createSignalSniperTimingRecorder = ({
             first_lookup_requested_utc: iso(trade.firstLookup),
             first_lookup_reply_utc: iso(trade.firstLookupReply),
             lookup_requests_before_settlement: trade.lookupRequests,
+            next_quote_plan: trade.nextQuotePlan,
+            advance_requests_for_next: trade.nextQuoteRequests,
+            live_quote_attempts: quote?.attempts ?? 0,
+            quote_budget_wait_ms: quote?.wait ?? 0,
+            sniper_calls_60s_peak: trade.callsPeak,
+            expiry_to_sold_ms: elapsed(trade.firstExpired, trade.soldReceived),
             status_stream_requests: trade.streamRequests,
             status_stream_ack_ms: elapsed(trade.streamRequest, trade.streamAck),
             status_request_count: trade.streamRequests + trade.lookupRequests,
@@ -202,6 +210,12 @@ export const createSignalSniperTimingRecorder = ({
                 active.quote = { requested: time, ready: null, miss: active.advanceMiss };
                 active.advanceMiss = null;
                 break;
+            case 'price_wait':
+                if (active.quote) active.quote.wait = (active.quote.wait ?? 0) + timing.wait;
+                break;
+            case 'price_attempt':
+                if (active.quote) active.quote.attempts = (active.quote.attempts ?? 0) + 1;
+                break;
             case 'proposals_ready':
                 // checkProposalReady may repeat on subsequent ticks. Record
                 // the FIRST observed readiness for this request.
@@ -214,6 +228,7 @@ export const createSignalSniperTimingRecorder = ({
                 trade.firstSent ??= time;
                 trade.sent = time;
                 trade.attempts += 1;
+                if (Number.isFinite(timing?.requests)) trade.callsPeak = Math.max(trade.callsPeak ?? 0, timing.requests);
                 break;
             }
             case 'buy_accepted': {
@@ -251,7 +266,15 @@ export const createSignalSniperTimingRecorder = ({
         if (!trade || trade.accepted == null || trade.contractId == null ||
             contractId == null || String(trade.contractId) !== String(contractId) || trade.settled != null) return;
         const time = now();
-        if (stage === 'stream_requested') {
+        if (['next_price', 'stream_requested', 'lookup_requested'].includes(stage) && Number.isFinite(details.requests)) {
+            trade.callsPeak = Math.max(trade.callsPeak ?? 0, details.requests);
+        }
+        if (stage === 'next_price') {
+            trade.nextQuotePlan = details.plan;
+            trade.nextQuoteRequests++;
+        } else if (stage === 'quote_skipped') {
+            trade.nextQuotePlan = details.reason;
+        } else if (stage === 'stream_requested') {
             trade.streamRequest ??= time;
             trade.streamRequests++;
         } else if (stage === 'stream_acknowledged') {

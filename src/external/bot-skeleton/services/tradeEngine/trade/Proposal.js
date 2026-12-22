@@ -4,7 +4,8 @@ import { api_base } from '../../api/api-base';
 import { isSignalSniperFastExecution } from '../utils/fast-bot-execution';
 import { canPurchase, isSlowExecution } from '../utils/run-pacing';
 import { doUntilDone, getUUID, tradeOptionToProposal } from '../utils/helpers';
-import { markTiming } from '../utils/run-timing';
+import { markTiming, recordSignalSniperSettlement } from '../utils/run-timing';
+import { coolSniperRequests, noteSniperCall, sniperReadWait } from '../utils/signal-sniper-traffic';
 import { clearProposals, proposalsReady } from './state/actions';
 
 // A bot cannot buy until every proposal it asked for has come back and been
@@ -24,6 +25,32 @@ const priceKey = template => JSON.stringify({
     ...template, amount: Number(template.amount), passthrough: undefined, req_id: undefined,
 });
 const accountKey = () => api_base.account_info?.loginid ?? api_base.account_info?.account_id;
+
+// An expired one-tick digit contract can narrow our two possible price
+// requests to one. Nothing returned here is a trade result or a buy signal.
+// The settled XML path must still choose an exact template and stake match.
+const nextQuoteHint = (engine, contract, template) => {
+    if (!contract || ![1, '1', true].includes(contract.is_expired) || contract.is_sold ||
+        !engine.expectedContractId(contract.contract_id) || Number(template.duration) !== 1 ||
+        template.duration_unit !== 't' || !['DIGITEVEN', 'DIGITODD'].includes(template.contract_type) ||
+        (contract.contract_type && contract.contract_type !== template.contract_type)) return null;
+    const symbol = template.underlying_symbol ?? template.symbol;
+    const market = contract.underlying_symbol ?? contract.underlying;
+    if (market && market !== symbol) return null;
+    const entry = Number(contract.entry_spot_time ?? contract.entry_tick_time);
+    const expiry = Number(contract.date_expiry);
+    const spot = contract.exit_spot ?? contract.exit_tick ??
+        (entry > 0 && entry === expiry ? contract.entry_spot ?? contract.entry_tick : null);
+    if (!['number', 'string'].includes(typeof spot) || !Number.isFinite(Number(spot)) || Number(spot) <= 0) return null;
+    const precision = contract.pip_size ?? engine.getPipSize?.();
+    if (!['string', 'number'].includes(typeof precision) || !String(precision).trim() || !Number.isInteger(Number(precision)) ||
+        Number(precision) < 0 || Number(precision) > 10) return null;
+    // Preserve significant trailing zeroes, e.g. 12.30 on a two-decimal index.
+    const formatted = Number(spot).toFixed(Number(precision));
+    if (Number(formatted) !== Number(spot) || !/\d$/.test(formatted)) return null;
+    const even = Number(formatted.slice(-1)) % 2 === 0;
+    return even === (template.contract_type === 'DIGITEVEN') ? 'reset' : 'double';
+};
 
 export default Engine =>
     class Proposal extends Engine {
@@ -94,9 +121,31 @@ export default Engine =>
             };
         }
 
-        prepareNextStakeQuotes() {
+        prepareExpiredQuote(contract) {
+            const pending = this.sniperPendingQuote;
+            if (!pending || pending.contract !== String(contract.contract_id) ||
+                !this.expectedContractId(contract.contract_id) || ![1, true, '1'].includes(contract.is_expired)) return;
+            if (pending.api !== api_base.api || pending.account !== accountKey() || !warmEligible(this)) return;
+            let hint = null;
+            try { hint = nextQuoteHint(this, contract, this.proposal_templates[0]); }
+            catch { /* Missing precision only affects speculative pricing. */ }
+            if (!hint) {
+                // A later status may include the missing spot or precision.
+                // Otherwise wait for ordinary pricing after the XML has run.
+                recordSignalSniperSettlement('quote_skipped', pending.contract, { reason: 'no_price_hint' });
+                return;
+            }
+            this.sniperPendingQuote = null;
+            this.prepareNextStakeQuotes(hint);
+        }
+
+        prepareNextStakeQuotes(hint = null) {
             this.sniperQuotes = null;
-            if (!this.contractId || !warmEligible(this) || !accountKey() || performance.now() < (this.sniperResumeAt ?? 0)) return;
+            if (!this.contractId || !warmEligible(this) || !accountKey() || !api_base.api) return;
+            if (performance.now() < (this.sniperResumeAt ?? 0)) {
+                recordSignalSniperSettlement('quote_skipped', this.contractId, { reason: 'price_cooldown' });
+                return;
+            }
             const [template] = this.proposal_templates;
             const stake = Number(template.amount);
             if (!Number.isFinite(stake) || stake <= 0) return;
@@ -110,9 +159,13 @@ export default Engine =>
             const api = api_base.api;
             const batch = { api, account: accountKey(), contract: String(this.contractId), stake, prices: new Map() };
             this.sniperQuotes = batch;
-            // The standard strategy either resets or doubles. A third quote
-            // for the previous, raised stake competes with both and is unused.
-            for (const amount of new Set([resetStake, stake * 2])) {
+            const candidates = hint === 'reset' ? [resetStake] : hint === 'double' ? [stake * 2] : [resetStake, stake * 2];
+            for (const amount of new Set(candidates)) {
+                if (sniperReadWait(api)) {
+                    batch.failure = 'request_budget';
+                    recordSignalSniperSettlement('quote_skipped', batch.contract, { reason: batch.failure });
+                    break;
+                }
                 if (!Number.isFinite(amount)) continue;
                 const reference = warmPrefix + getUUID();
                 const request = { ...template, amount, passthrough: { ...template.passthrough, purchase_reference: reference } };
@@ -126,6 +179,7 @@ export default Engine =>
                     batch.failure = code === 'RateLimit' ? 'rate_limit' : 'invalid_or_failed';
                     // A rejected alternate price must not disable all later cycles.
                     // Back off speculative traffic on throttling or repeated failures.
+                    if (code === 'RateLimit') coolSniperRequests(api, 2500);
                     if (code === 'RateLimit' || this.sniperFailedBatches >= 2) {
                         this.sniperResumeAt = performance.now() + 30000;
                     }
@@ -135,6 +189,8 @@ export default Engine =>
                     }
                 };
                 try {
+                    const requests = noteSniperCall(api);
+                    recordSignalSniperSettlement('next_price', batch.contract, { plan: hint ?? 'both', requests });
                     Promise.resolve(api.send(request)).then(reply => {
                         if (batch !== this.sniperQuotes || api !== api_base.api || !warmEligible(this)) return;
                         const echo = reply?.echo_req;
@@ -157,16 +213,23 @@ export default Engine =>
         }
 
         useNextStakeQuote() {
+            this.sniperPendingQuote = null;
             const batch = this.sniperQuotes;
             this.sniperQuotes = null;
             if (!batch || this.contractId || !warmEligible(this) || batch.api !== api_base.api ||
                 batch.account !== accountKey() || !this.data.contract?.is_sold ||
                 String(this.data.contract.contract_id) !== batch.contract) return false;
+            // Never hold a priced order during a cooldown. Let ordinary
+            // pricing request a new one after the budget reopens.
+            if (sniperReadWait(batch.api, true)) {
+                markTiming('advance_miss', { reason: 'request_budget' });
+                return false;
+            }
             const [template] = this.proposal_templates;
             const price = batch.prices.get(priceKey(template));
             // Never wait for a speculative reply or carry it across cycles.
             if (!price || performance.now() - price.requested > 4000) {
-                markTiming('advance_miss', { reason: price ? 'stale' : batch.failure ?? 'missing_or_pending' });
+                markTiming('advance_miss', { reason: price ? 'stale' : batch.failure ?? (batch.prices.size ? 'different_template' : 'missing_or_pending') });
                 return false;
             }
             this.clearProposalWatchdog();
@@ -186,13 +249,23 @@ export default Engine =>
             if (this.contractId && isSignalSniperFastExecution(this) && !isSlowExecution()) {
                 // While an order is open, every next price is speculative. The
                 // normal request path retries or emits engine errors even if
-                // the strategy never chooses that price. Isolate both quotes.
+                // the strategy never chooses that price. Isolate prefetches.
                 // Invalidate the template cache so even a same-stake restart
                 // gets a new reference and a fresh request on any cache miss.
                 this.trade_option = null;
                 this.clearProposalWatchdog();
-                try { this.prepareNextStakeQuotes(); }
-                catch { this.sniperQuotes = null; }
+                this.sniperQuotes = null;
+                this.sniperPendingQuote = null;
+                try {
+                    if (this.sniperSettlement && warmEligible(this)) {
+                        this.sniperInitialStake ??= Number(this.proposal_templates[0].amount);
+                        this.sniperPendingQuote = {
+                            contract: String(this.contractId), api: api_base.api, account: accountKey(),
+                        };
+                    } else {
+                        this.prepareNextStakeQuotes();
+                    }
+                } catch { this.sniperQuotes = null; }
                 return;
             }
             this.requestProposals();
@@ -250,14 +323,42 @@ export default Engine =>
         }
 
         clearProposalWatchdog() {
+            if (this.sniperPriceTimer != null) {
+                clearTimeout(this.sniperPriceTimer);
+                this.sniperPriceTimer = null;
+            }
             if (this.proposal_watchdog) {
                 clearTimeout(this.proposal_watchdog);
                 this.proposal_watchdog = null;
             }
         }
 
-        requestProposals() {
-            markTiming('proposals_requested');
+        requestProposals(deferred = false) {
+            if (!deferred) markTiming('proposals_requested');
+            const api = api_base.api;
+            const account = accountKey();
+            const templates = this.proposal_templates;
+            const sniper = api && api_base.is_authorized && isSignalSniperFastExecution(this) &&
+                !isSlowExecution() && templates?.length === 1;
+            const current = () => api_base.api === api && accountKey() === account &&
+                templates === this.proposal_templates && !this.contractId && !this.$scope?.stopped &&
+                !this.is_contract_watchdog_cancelled && !api_base.is_stopping && api_base.is_authorized;
+            const wait = sniper ? sniperReadWait(api, true) : 0;
+            if (wait) {
+                // Only delay a fresh price request, never an order or a
+                // cached price. Recheck socket, account, run and budget.
+                this.clearProposalWatchdog();
+                if (!this.sniperPriceCleanup) {
+                    this.sniperPriceCleanup = true;
+                    api_base.pushSubscription({ unsubscribe: () => this.clearProposalWatchdog() });
+                }
+                markTiming('price_wait', { wait });
+                this.sniperPriceTimer = setTimeout(() => {
+                    this.sniperPriceTimer = null;
+                    if (current()) this.requestProposals(true);
+                }, wait);
+                return;
+            }
             this.startProposalWatchdog();
             // Since there are two proposals (in most cases), an error may be logged twice, to avoid this
             // flip this boolean on error.
@@ -265,7 +366,18 @@ export default Engine =>
 
             Promise.all(
                 this.proposal_templates.map(proposal => {
-                    doUntilDone(() => api_base.api.send(proposal)).catch(error => {
+                    doUntilDone(() => {
+                        if (sniper) {
+                            if (!current()) return null;
+                            if (sniperReadWait(api, true)) {
+                                this.requestProposals(true);
+                                return null;
+                            }
+                            noteSniperCall(api);
+                            markTiming('price_attempt');
+                        }
+                        return api_base.api.send(proposal);
+                    }).catch(error => {
                         // We intercept ContractBuyValidationError as user may have specified
                         // e.g. a DIGITUNDER 0 or DIGITOVER 9, while one proposal may be invalid
                         // the other is valid. We will error on Purchase rather than here.
