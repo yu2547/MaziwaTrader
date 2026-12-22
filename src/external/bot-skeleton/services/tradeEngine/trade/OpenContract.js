@@ -78,6 +78,13 @@ export default Engine =>
             this.last_contract_update_at = Date.now();
             this.setContractFlags(contract);
 
+            if (this.sniperSettlement && !this.isSold && [1, '1', true].includes(contract.is_expired)) {
+                // Expiry may prepare one price. Only a confirmed
+                // result below can reach totals or release the strategy.
+                try { this.prepareExpiredQuote?.(contract); }
+                catch { /* use fresh pricing after settlement */ }
+            }
+
             // Expiry is only a scheduling hint. Only a sold status settles the contract.
             if (this.isExpired && !this.isSold && this.early_settlement_on_expiry && !isSlowExecution()) {
                 this.early_settlement_on_expiry();

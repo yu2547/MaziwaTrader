@@ -1,5 +1,6 @@
 import { api_base } from '../../../api/api-base';
 import OpenContract from '../OpenContract';
+import { noteSniperCall, sniperReadWait, sniperCheckDelay } from '../../utils/signal-sniper-traffic';
 import { createSignalSniperTimingRecorder } from '../../utils/signal-sniper-timing';
 
 jest.mock('@/components/shared', () => ({ getRoundedNumber: n => n }));
@@ -200,6 +201,77 @@ describe('SignalSniper FAST contract confirmation', () => {
         expect(engine.updateTotals).toHaveBeenCalledTimes(29);
     });
 
+    it('only a sale triggers the early fallback, with no duplicate read on repeated expiry or sale', async () => {
+        const { engine, status, requests, sale, buy } = start(async r => {
+            if (r.subscribe) return { subscription: { id: 'owned' } };
+            return { proposal_open_contract: r.contract_id === 1 ? sold(1) : { contract_id: 2, is_sold: 0 } };
+        });
+        await flush();
+        sale(1);
+        jest.advanceTimersByTime(180);
+        await flush();
+        buy(2);
+        const expired = { contract_id: 2, is_sold: 0, is_expired: 1 };
+        jest.advanceTimersByTime(600);
+        status(expired);
+        jest.advanceTimersByTime(900);
+        status(expired);
+        jest.advanceTimersByTime(600);
+        expect(requests.filter(r => r.contract_id === 2).length).toBe(0);
+        sale(2);
+        sale(2);
+        jest.advanceTimersByTime(0);
+        await flush();
+        expect(requests.filter(r => r.contract_id === 2).length).toBe(1);
+        jest.advanceTimersByTime(500);
+        expect(engine.contractId).toBe(2);
+        expect(engine.updateTotals).toHaveBeenCalledTimes(1);
+        status(sold(2));
+        jest.advanceTimersByTime(10000);
+        expect(requests.filter(r => r.contract_id === 2).length).toBe(1);
+        expect(engine.updateTotals).toHaveBeenCalledTimes(2);
+    });
+
+    it('spreads optional checks over a short burst without holding a fresh quote', () => {
+        const api = {};
+        for (let i = 0; i < 15; i++) noteSniperCall(api);
+        expect(sniperCheckDelay(api)).toBe(12000);
+        expect(sniperReadWait(api, true)).toBe(0);
+        jest.advanceTimersByTime(11999);
+        expect(sniperCheckDelay(api)).toBe(1);
+        jest.advanceTimersByTime(1);
+        expect(sniperCheckDelay(api)).toBe(0);
+    });
+
+    it('reserves recovery capacity and frees slots as sends age out of the rolling minute', () => {
+        const api = {};
+        for (let i = 0; i < 74; i++) noteSniperCall(api);
+        expect(sniperReadWait(api)).toBe(60000);
+        expect(sniperReadWait(api, true)).toBe(0);
+        for (let i = 0; i < 2; i++) noteSniperCall(api);
+        expect(sniperReadWait(api, true)).toBe(60000);
+        expect(sniperReadWait({})).toBe(0);
+        jest.advanceTimersByTime(59999);
+        expect(sniperReadWait(api)).toBe(1);
+        jest.advanceTimersByTime(1);
+        expect(sniperReadWait(api)).toBe(0);
+    });
+
+    it('leaves a busy connection to its existing stream and cancels recovery when sold', async () => {
+        const { engine, requests, status, sale, buy } = start();
+        await flush();
+        status(sold(1));
+        for (let i = 0; i < 73; i++) noteSniperCall(api_base.api);
+        buy(2);
+        sale(2);
+        jest.advanceTimersByTime(750);
+        expect(engine.contractId).toBe(2);
+        status(sold(2));
+        jest.advanceTimersByTime(60000);
+        expect(requests.filter(r => r.contract_id === 2).length).toBe(0);
+        expect(engine.updateTotals).toHaveBeenCalledTimes(2);
+    });
+
     it('handles a dead socket and ignores old replies after reconnect', async () => {
         let answer;
         const { engine, status, requests } = start(() => new Promise(resolve => { answer = resolve; }));
@@ -253,7 +325,10 @@ describe('SignalSniper status timing fields', () => {
         let time = 0;
         const recorder = createSignalSniperTimingRecorder({ now: () => time, timeOrigin: 10000 });
         recorder.start({ market: '1HZ100V', direction: 'DIGITEVEN' });
-        recorder.mark('buy_sent');
+        recorder.mark('proposals_requested');
+        recorder.mark('price_attempt');
+        recorder.mark('price_attempt');
+        recorder.mark('buy_sent', { requests: 50 });
         time = 400;
         recorder.mark('buy_accepted');
         recorder.purchaseStatus({ id: 'contract.purchase_received', buy: { contract_id: 1 } });
@@ -261,6 +336,9 @@ describe('SignalSniper status timing fields', () => {
         time = 780;
         recorder.observeSettlement('stream_acknowledged', 1);
         recorder.observeSettlement('status_rate_limit', 2, { wait: 2000 });
+        time = 1000;
+        recorder.observeSettlement('contract_status', 1, { is_expired: 1 });
+        recorder.observeSettlement('next_price', 1, { plan: 'reset', requests: 52 });
         time = 2500;
         recorder.observeSettlement('sell_event', 1);
         recorder.observeSettlement('lookup_requested', 1, { reason: 'sell_without_result' });
@@ -270,6 +348,11 @@ describe('SignalSniper status timing fields', () => {
         recorder.mark('settled');
         recorder.report();
         const [row] = recorder.getRows();
+        expect(row.sniper_calls_60s_peak).toBe(52);
+        expect(row.expiry_to_sold_ms).toBe(4100);
+        expect(row.live_quote_attempts).toBe(2);
+        expect(row.advance_requests_for_next).toBe(1);
+        expect(row.next_quote_plan).toBe('reset');
         expect(row.status_stream_ack_ms).toBe(380);
         expect(row.status_request_count).toBe(2);
         expect(row.lookup_requests_before_settlement).toBe(1);

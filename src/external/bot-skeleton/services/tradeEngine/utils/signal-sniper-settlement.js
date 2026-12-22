@@ -1,6 +1,7 @@
-// One budget per connection, including across user-initiated runs. Two
-// recorded bursts were each throttled after 30 status requests. Keep some
-// headroom for other consumers. This local ceiling only governs status reads.
+import { coolSniperRequests, noteSniperCall, sniperCheckDelay, sniperReadWait } from './signal-sniper-traffic';
+
+// Keep a second, smaller ceiling for missing-result recovery itself. Quotes,
+// buys and status reads also share the trading request budget.
 const connections = new WeakMap();
 const WINDOW_MS = 60000;
 const MAX_STATUS_REQUESTS = 28;
@@ -60,6 +61,7 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
             const delay = Math.min(15000, 2500 * 2 ** Math.min(failures, 3));
             const hint = Number(cause?.details?.retry_after ?? cause?.retry_after);
             const wait = Number.isFinite(hint) && hint > 0 ? Math.max(delay, hint * 1000) : delay;
+            coolSniperRequests(socket, wait);
             state.backoffUntil = Math.max(state.backoffUntil, performance.now() + wait);
             record('status_rate_limit', { wait: Math.ceil(wait) });
         }
@@ -93,10 +95,15 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
             reason = 'reconnect';
         }
         const state = connectionState(socket);
-        const wait = waitForSlot(state);
+        const optional = reason === 'sell_without_result';
+        const wait = Math.max(waitForSlot(state), sniperReadWait(socket, !optional),
+            optional ? sniperCheckDelay(socket) : 0);
         if (wait) {
             record('status_deferred', { wait });
-            schedule(wait, reason);
+            // Near the shared limit prefer the existing account stream.
+            // Recheck recovery capacity after one second for a missing result.
+            if (optional && wait > 1000) schedule(1000, 'stream_timeout');
+            else schedule(wait, reason);
             return;
         }
         // If a scoped stream was unavailable, switch to one read on sell for
@@ -105,7 +112,7 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
         reading = true;
         const ticket = ++generation;
         state.times.push(performance.now());
-        record('lookup_requested', { reason });
+        record('lookup_requested', { reason, requests: noteSniperCall(socket) });
         schedule(READ_TIMEOUT_MS, 'read_timeout');
         let response;
         try {
@@ -135,10 +142,10 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
         const api = socket;
         if (!api || !session.is_authorized) return;
         const state = connectionState(api);
-        if (state.streamMissed || waitForSlot(state)) return;
+        if (state.streamMissed || waitForSlot(state) || sniperReadWait(api)) return;
         subscribed = true;
         state.times.push(performance.now());
-        record('stream_requested');
+        record('stream_requested', { requests: noteSniperCall(api) });
         let response;
         try {
             response = await api.send({ proposal_open_contract: 1, contract_id: contractId, subscribe: 1 });
