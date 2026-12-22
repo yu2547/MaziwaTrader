@@ -24,6 +24,9 @@ const fields = [
     'accepted_to_first_status_ms', 'accepted_to_sell_event_ms', 'accepted_to_first_lookup_ms',
     'sold_received_to_settled_ms', 'previous_settlement_to_quote_request_ms', 'advance_quote_miss',
     'accepted_to_second_lookup_ms', 'broker_entry_gap_s', 'stop_reason',
+    'status_stream_requests', 'status_stream_ack_ms', 'status_request_count',
+    'status_rate_limits', 'first_recovery_reason', 'status_max_defer_ms',
+    'buy_to_sell_event_ms', 'sell_event_to_sold_ms',
 ];
 
 // Broker epochs are optional and generally second precision. Do not infer
@@ -46,7 +49,7 @@ export const timingRowsToCsv = rows =>
 
 export const createSignalSniperTimingRecorder = ({
     now = () => performance.now(),
-    timeOrigin = performance.timeOrigin ?? Date.now() - performance.now(),
+    timeOrigin,
     maxRows = 500,
 } = {}) => {
     let active = null;
@@ -61,7 +64,10 @@ export const createSignalSniperTimingRecorder = ({
             try { listener(); } catch { /* diagnostics must not affect the bot */ }
         });
     };
-    const iso = time => Number.isFinite(time) ? new Date(timeOrigin + time).toISOString() : null;
+    // A phone can suspend the page between runs. Re-anchor wall labels on
+    // Run, keeping all duration measurements on the monotonic clock.
+    let origin;
+    const iso = time => Number.isFinite(time) ? new Date(origin + time).toISOString() : null;
 
     const newTrade = () => ({
         number: ++active.sequence,
@@ -71,6 +77,7 @@ export const createSignalSniperTimingRecorder = ({
         firstStatus: null, firstExpired: null, sellEvent: null,
         firstLookup: null, secondLookup: null, firstLookupReply: null, lookupRequests: 0,
         soldReceived: null, soldSource: null, statusUpdates: 0,
+        streamRequests: 0, streamRequest: null, streamAck: null, rateLimits: 0, recoveryReason: null, maxDefer: 0,
         brokerEntry: null, brokerExit: null, brokerExpiry: null, brokerSell: null,
     });
 
@@ -116,6 +123,14 @@ export const createSignalSniperTimingRecorder = ({
             first_lookup_requested_utc: iso(trade.firstLookup),
             first_lookup_reply_utc: iso(trade.firstLookupReply),
             lookup_requests_before_settlement: trade.lookupRequests,
+            status_stream_requests: trade.streamRequests,
+            status_stream_ack_ms: elapsed(trade.streamRequest, trade.streamAck),
+            status_request_count: trade.streamRequests + trade.lookupRequests,
+            status_rate_limits: trade.rateLimits,
+            first_recovery_reason: trade.recoveryReason,
+            status_max_defer_ms: trade.maxDefer,
+            buy_to_sell_event_ms: elapsed(buyTime, trade.sellEvent),
+            sell_event_to_sold_ms: elapsed(trade.sellEvent, trade.soldReceived),
             sold_status_received_utc: iso(trade.soldReceived),
             sold_status_source: trade.soldSource,
             contract_status_updates: trade.statusUpdates,
@@ -157,8 +172,10 @@ export const createSignalSniperTimingRecorder = ({
 
     const start = ({ market, direction }) => {
         if (active) stop(active.id);
+        const started = now();
+        origin = timeOrigin ?? Date.now() - started;
         active = {
-            id: iso(now()) + '-' + ++runSerial,
+            id: iso(started) + '-' + ++runSerial,
             market, direction, sequence: 0, quote: null, trade: null,
             previousBuy: null, previousSettled: null, previousEntry: null,
         };
@@ -234,7 +251,18 @@ export const createSignalSniperTimingRecorder = ({
         if (!trade || trade.accepted == null || trade.contractId == null ||
             contractId == null || String(trade.contractId) !== String(contractId) || trade.settled != null) return;
         const time = now();
-        if (stage === 'lookup_requested') {
+        if (stage === 'stream_requested') {
+            trade.streamRequest ??= time;
+            trade.streamRequests++;
+        } else if (stage === 'stream_acknowledged') {
+            trade.streamAck ??= time;
+        } else if (stage === 'status_rate_limit') {
+            trade.rateLimits++;
+            trade.maxDefer = Math.max(trade.maxDefer, details.wait ?? 0);
+        } else if (stage === 'status_deferred') {
+            trade.maxDefer = Math.max(trade.maxDefer, details.wait);
+        } else if (stage === 'lookup_requested') {
+            trade.recoveryReason ??= details.reason;
             trade.firstLookup ??= time;
             if (trade.lookupRequests === 1) trade.secondLookup = time;
             trade.lookupRequests += 1;

@@ -144,7 +144,8 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
             // that are still open. One that settled while the socket was being
             // replaced - a one-tick contract easily does - is never reported on
             // it at all, so it is read back directly rather than waited for.
-            if (this.contractId) this.queryOpenContract(this.contractId);
+            if (this.sniperSettlement) this.sniperSettlement.reconnect();
+            else if (this.contractId) this.queryOpenContract(this.contractId);
 
             // Prices are subscriptions too, and they died with the old socket.
             // Nothing re-requested them, so a run between trades sat on "Bot is
@@ -239,7 +240,9 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
             // response, if there's none after x seconds. Send an explicit request, which _should_
             // solve the issue. This is a backup!
             const subscription = api_base.api.onMessage().subscribe(({ data }) => {
-                if (data.msg_type === 'transaction' && data.transaction.action === 'sell') {
+                // The FAST watcher receives sells in observeOpenContract(),
+                // including on a replacement socket. Never start a second read.
+                if (!this.sniperSettlement && data.msg_type === 'transaction' && data.transaction?.action === 'sell') {
                     // The sell transaction is evidence that Deriv has settled
                     // this exact contract, not permission to assume its result.
                     // Only the targeted bots get the shorter direct lookup.

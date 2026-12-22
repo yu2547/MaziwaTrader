@@ -6,7 +6,8 @@ import { observer as globalObserver } from '../../../utils/observer';
 import { api_base } from '../../api/api-base';
 import { contract as broadcastContract, contractStatus } from '../utils/broadcast';
 import { isSlowExecution } from '../utils/run-pacing';
-import { cancelEarlySettlementCheck, scheduleEarlySettlementCheck } from '../utils/fast-bot-execution';
+import { cancelEarlySettlementCheck, isSignalSniperFastExecution, scheduleEarlySettlementCheck } from '../utils/fast-bot-execution';
+import { createSignalSniperSettlementWatch } from '../utils/signal-sniper-settlement';
 import { markTiming, recordSignalSniperSettlement, reportTiming } from '../utils/run-timing';
 import { openContractReceived, sell } from './state/actions';
 
@@ -31,13 +32,18 @@ export default Engine =>
     class OpenContract extends Engine {
         observeOpenContract() {
             if (!api_base.api) return;
-            const subscription = api_base.api.onMessage().subscribe(({ data }) => {
+            const api = api_base.api;
+            const subscription = api.onMessage().subscribe(({ data }) => {
+                if (api !== api_base.api || data.error) return;
                 if (data.msg_type === 'proposal_open_contract') {
-                    const source = data.echo_req?.contract_id != null && !data.echo_req?.subscribe
-                        ? 'socket_lookup_reply' : 'socket_status';
+                    let source = 'socket_status';
+                    if (data.echo_req?.contract_id != null) {
+                        source = data.echo_req.subscribe ? 'socket_contract_stream' : 'socket_lookup_reply';
+                    }
                     this.onOpenContract(data.proposal_open_contract, source);
                 } else if (data.msg_type === 'transaction' && data.transaction?.action === 'sell') {
                     recordSignalSniperSettlement('sell_event', data.transaction.contract_id, data.transaction);
+                    this.sniperSettlement?.onSell(data.transaction.contract_id);
                 }
             });
             api_base.pushSubscription(subscription);
@@ -60,6 +66,14 @@ export default Engine =>
                 return;
             }
 
+            if (this.sniperSettlement) {
+                // A partial update or the string "0" must never close the trade.
+                const sold = [1, true, '1'].includes(contract.is_sold);
+                if (sold && (!contract.transaction_ids || contract.sell_price == null || contract.buy_price == null ||
+                    String(contract.sell_price).trim() === '' || Number(contract.buy_price) <= 0 ||
+                    !Number.isFinite(Number(contract.sell_price)) || !Number.isFinite(Number(contract.buy_price)))) return;
+                if (Boolean(contract.is_sold) !== sold) contract = { ...contract, is_sold: Number(sold) };
+            }
             recordSignalSniperSettlement('contract_status', contract.contract_id, contract, source);
             this.last_contract_update_at = Date.now();
             this.setContractFlags(contract);
@@ -149,6 +163,26 @@ export default Engine =>
                 });
             }
             if (this.is_contract_watchdog_cancelled) return;
+            this.stoppedSniperContract = null;
+
+            // SignalSniper FAST owns a single stream and recovery timer. Do not
+            // also start the generic polling, sell and six-second timers.
+            if (isSignalSniperFastExecution(this) && !isSlowExecution()) {
+                this.sniperSettlement = createSignalSniperSettlementWatch(
+                    this, api_base, recordSignalSniperSettlement, (id, limited) => {
+                        globalObserver.emit('ui.log.notify', {
+                            message: limited
+                                ? localize('Deriv limited status requests. Waiting for confirmation of contract {{id}}.', { id })
+                                : localize('Waiting for Deriv to confirm contract {{id}}. Retrying the status check.', { id }),
+                            message_type: MessageTypes.NOTIFY,
+                            className: 'journal__text',
+                            sound: config().lists.NOTIFICATION_SOUND[0][1],
+                        });
+                    }
+                );
+                this.sniperSettlement.start();
+                return;
+            }
 
             this.last_contract_update_at = Date.now();
             this.has_reported_contract_silence = false;
@@ -197,6 +231,13 @@ export default Engine =>
         }
 
         stopContractWatchdog() {
+            if (this.sniperSettlement) {
+                // A deferred socket response can still arrive after Stop. Only
+                // invalidate an outstanding FAST contract, never another run.
+                this.stoppedSniperContract = this.contractId;
+                this.sniperSettlement.stop();
+                this.sniperSettlement = null;
+            }
             cancelEarlySettlementCheck(this);
             if (this.contract_watchdog) {
                 clearTimeout(this.contract_watchdog);
@@ -268,7 +309,7 @@ export default Engine =>
             // word - every update for the contract ignored, which is this
             // engine's hang all over again.
             if (!this.contractId || contractId === undefined || contractId === null) return false;
-            return String(contractId) === String(this.contractId);
+            return this.stoppedSniperContract !== this.contractId && String(contractId) === String(this.contractId);
         }
 
         getSellPrice() {
