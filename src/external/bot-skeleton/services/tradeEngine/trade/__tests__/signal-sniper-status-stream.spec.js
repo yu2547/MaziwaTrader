@@ -43,7 +43,9 @@ const createSocket = handler => {
         requests,
         tick: tick => receive({ data: { msg_type: 'tick', tick } }),
         status: contract => receive({ data: { msg_type: 'proposal_open_contract', proposal_open_contract: contract } }),
-        sale: id => receive({ data: { msg_type: 'transaction', transaction: { action: 'sell', contract_id: id } } }),
+        sale: (id, epoch) => receive({
+            data: { msg_type: 'transaction', transaction: { action: 'sell', contract_id: id, transaction_time: epoch } },
+        }),
     };
 };
 const start = (handler = async () => ({ subscription: { id: 'owned' } }), symbol = '1HZ100V') => {
@@ -51,6 +53,7 @@ const start = (handler = async () => ({ subscription: { id: 'owned' } }), symbol
     const Engine = OpenContract(class {});
     const engine = Object.assign(new Engine(), {
         options: { symbol }, fast_bot_purchase_type: 'DIGITEVEN',
+        tradeOptions: { duration_unit: 't', duration: 1 },
         early_settlement_delay: symbol === 'R_100' ? 2100 : 1100,
         data: {}, $scope: {}, store: { dispatch: jest.fn() }, updateTotals: jest.fn(),
     });
@@ -341,6 +344,203 @@ describe('SignalSniper FAST contract confirmation', () => {
         expect(requests.filter(r => r.proposal_open_contract).length).toBe(28);
         expect(engine.updateTotals).toHaveBeenCalledTimes(29);
     });
+});
+
+describe('SignalSniper FAST settlement timing on one-second indices', () => {
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => jest.useRealTimers());
+
+    const expired = id => ({
+        contract_id: id, is_sold: 0, is_expired: 1, date_expiry: 100 * id, entry_spot_time: 100 * id,
+    });
+    const learn = async (handler, { rtt = 360, symbol = '1HZ100V', saleEpoch = 101 } = {}) => {
+        const ctx = start(request => {
+            if (request.subscribe) return Promise.resolve({ subscription: { id: 'owned' } });
+            if (request.contract_id === 1) {
+                return new Promise(resolve => setTimeout(() => resolve({ proposal_open_contract: sold() }), rtt));
+            }
+            return handler(request);
+        }, symbol);
+        await flush();
+        ctx.status(expired(1));
+        jest.advanceTimersByTime(1000);
+        ctx.sale(1, saleEpoch);
+        const grace = symbol === '1HZ100V' && saleEpoch === 101 ? 80 : 180;
+        jest.advanceTimersByTime(grace - 1);
+        expect(ctx.requests.length).toBe(1);
+        jest.advanceTimersByTime(1);
+        expect(ctx.requests.length).toBe(2);
+        jest.advanceTimersByTime(rtt);
+        await flush();
+        expect(ctx.engine.updateTotals).toHaveBeenCalledTimes(1);
+        ctx.buy(2);
+        return { ...ctx, reads: id => ctx.requests.filter(r => r.contract_id === id && !r.subscribe).length };
+    };
+
+    it.each([[360, 820], [600, 800], [120, 940]])('uses a bounded lead for a %s ms round trip', async (rtt, delay) => {
+        let reply;
+        const { engine, status, sale, reads } = await learn(() => new Promise(resolve => { reply = resolve; }), { rtt });
+        status(expired(2));
+        jest.advanceTimersByTime(delay - 1);
+        status(expired(2));
+        expect(reads(2)).toBe(0);
+        jest.advanceTimersByTime(1);
+        expect(reads(2)).toBe(1);
+        sale(2, 201);
+        sale(2, 201);
+        jest.advanceTimersByTime(100);
+        expect(engine.contractId).toBe(2);
+        expect(engine.updateTotals).toHaveBeenCalledTimes(1);
+        reply({ proposal_open_contract: sold(2) });
+        await flush();
+        status(sold(2));
+        jest.advanceTimersByTime(6000);
+        expect(reads(2)).toBe(1);
+        expect(engine.updateTotals).toHaveBeenCalledTimes(2);
+    });
+
+    it('uses the normal sale if it comes sooner and cancels the scheduled read on pushed confirmation', async () => {
+        const { status, sale, buy, reads, engine } = await learn(async r => ({ proposal_open_contract: sold(r.contract_id) }));
+        status(expired(2));
+        jest.advanceTimersByTime(500);
+        sale(2, 201);
+        jest.advanceTimersByTime(0);
+        await flush();
+        expect(reads(2)).toBe(1);
+        buy(3);
+        status(expired(3));
+        jest.advanceTimersByTime(500);
+        status(sold(3));
+        jest.advanceTimersByTime(5000);
+        expect(reads(3)).toBe(0);
+        expect(engine.updateTotals).toHaveBeenCalledTimes(3);
+    });
+
+    it('leaves a working contract stream alone when the final status follows the sale promptly', async () => {
+        const { status, sale, requests, engine } = start();
+        await flush();
+        status(expired(1));
+        jest.advanceTimersByTime(1000);
+        sale(1, 101);
+        jest.advanceTimersByTime(50);
+        status(sold(1));
+        jest.advanceTimersByTime(5000);
+        expect(requests.filter(request => request.proposal_open_contract).length).toBe(1);
+        expect(engine.updateTotals).toHaveBeenCalledTimes(1);
+    });
+
+    it('honours a broker cooldown even when a sale arrives after a refused early check', async () => {
+        let first = true;
+        const { status, sale, reads, engine } = await learn(async () => {
+            if (!first) return { proposal_open_contract: sold(2) };
+            first = false;
+            throw { error: { code: 'RateLimit', details: { retry_after: 5 } } };
+        });
+        status(expired(2));
+        jest.advanceTimersByTime(820);
+        await flush();
+        sale(2, 201);
+        jest.advanceTimersByTime(0);
+        jest.advanceTimersByTime(1000);
+        jest.advanceTimersByTime(3999);
+        expect(reads(2)).toBe(1);
+        expect(engine.contractId).toBe(2);
+        jest.advanceTimersByTime(1);
+        await flush();
+        expect(reads(2)).toBe(2);
+        expect(engine.updateTotals).toHaveBeenCalledTimes(2);
+    });
+
+    it('backs off early reads after an open reply and reconciles only once after a matching sale', async () => {
+        let first = true;
+        const { engine, status, buy, reads, sale } = await learn(async r => {
+            if (!first) return { proposal_open_contract: sold(r.contract_id) };
+            first = false;
+            return { proposal_open_contract: expired(2) };
+        });
+        status(expired(2));
+        jest.advanceTimersByTime(820);
+        await flush();
+        status(expired(2));
+        sale(1, 101);
+        jest.advanceTimersByTime(850);
+        expect(reads(2)).toBe(1);
+        expect(engine.contractId).toBe(2);
+        sale(2, 201);
+        sale(2, 201);
+        jest.advanceTimersByTime(0);
+        await flush();
+        expect(reads(2)).toBe(2);
+        expect(engine.updateTotals).toHaveBeenCalledTimes(2);
+        buy(3);
+        status(expired(3));
+        jest.advanceTimersByTime(1300);
+        expect(reads(3)).toBe(0);
+        status(sold(3));
+    });
+
+    it('keeps the original watchdog deadline when an early read returns open and the sale is lost', async () => {
+        const { engine, status, reads } = await learn(async () => ({ proposal_open_contract: expired(2) }));
+        jest.advanceTimersByTime(700);
+        status(expired(2));
+        jest.advanceTimersByTime(820);
+        await flush();
+        jest.advanceTimersByTime(1279);
+        expect(reads(2)).toBe(1);
+        jest.advanceTimersByTime(1);
+        expect(reads(2)).toBe(2);
+        expect(engine.contractId).toBe(2);
+        status(sold(2));
+    });
+
+    it('ignores a partial reply that crossed the sale and still requires a complete sold status', async () => {
+        let reply;
+        const { engine, status, sale, reads } = await learn(() => new Promise(resolve => { reply = resolve; }));
+        status(expired(2));
+        jest.advanceTimersByTime(900);
+        sale(2, 201);
+        reply({ proposal_open_contract: { ...sold(2), sell_price: null } });
+        await flush();
+        jest.advanceTimersByTime(0);
+        expect(reads(2)).toBe(2);
+        expect(engine.contractId).toBe(2);
+        expect(engine.updateTotals).toHaveBeenCalledTimes(1);
+        status(sold(2));
+        reply({ proposal_open_contract: sold(2) });
+        await flush();
+        expect(engine.updateTotals).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(['plain', 'longer', 'wrong market', 'wrong epoch', 'slow broker', 'stale', 'stop', 'busy', 'reconnect'])(
+        'skips early checks on %s', async scenario => {
+            const { engine, status, reads } = await learn(async () => ({}), {
+                symbol: scenario === 'plain' ? 'R_100' : '1HZ100V',
+                saleEpoch: scenario === 'slow broker' ? 102 : 101,
+            });
+            if (scenario === 'longer') engine.tradeOptions.duration = 2;
+            const contract = expired(2);
+            if (scenario === 'wrong market') contract.underlying_symbol = '1HZ50V';
+            if (scenario === 'wrong epoch') contract.date_expiry++;
+            if (scenario === 'stale') {
+                status(sold(2));
+                jest.advanceTimersByTime(61000);
+                engine.contractId = 3;
+                engine.startContractWatchdog();
+                Object.assign(contract, expired(3));
+            }
+            status(contract);
+            if (scenario === 'stop') engine.stopContractWatchdog();
+            if (scenario === 'busy') for (let i = 0; i < 74; i++) noteSniperCall(api_base.api);
+            if (scenario === 'reconnect') {
+                createSocket(async () => ({ proposal_open_contract: sold(2) }));
+                engine.sniperSettlement.reconnect();
+            }
+            jest.advanceTimersByTime(1400);
+            await flush();
+            expect(reads(contract.contract_id)).toBe(0);
+            engine.stopContractWatchdog();
+        }
+    );
 });
 
 describe('SignalSniper status timing fields', () => {

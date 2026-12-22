@@ -47,7 +47,7 @@ export default Engine =>
                     catch { /* fall back to ordinary pricing */ }
                 } else if (data.msg_type === 'transaction' && data.transaction?.action === 'sell') {
                     recordSignalSniperSettlement('sell_event', data.transaction.contract_id, data.transaction);
-                    this.sniperSettlement?.onSell(data.transaction.contract_id);
+                    this.sniperSettlement?.onSell(data.transaction.contract_id, data.transaction.transaction_time);
                 }
             });
             api_base.pushSubscription(subscription);
@@ -81,6 +81,10 @@ export default Engine =>
             recordSignalSniperSettlement('contract_status', contract.contract_id, contract, source);
             this.last_contract_update_at = Date.now();
             this.setContractFlags(contract);
+
+            if (this.sniperSettlement && !isSlowExecution()) {
+                this.sniperSettlement.onStatus?.(contract, source);
+            }
 
             if (this.sniperSettlement && !this.isSold && [1, '1', true].includes(contract.is_expired)) {
                 // Expiry may prepare one price. Only a confirmed
