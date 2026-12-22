@@ -5,6 +5,7 @@ import { isSignalSniperFastExecution } from '../utils/fast-bot-execution';
 import { canPurchase, isSlowExecution } from '../utils/run-pacing';
 import { doUntilDone, getUUID, tradeOptionToProposal } from '../utils/helpers';
 import { markTiming, recordSignalSniperSettlement } from '../utils/run-timing';
+import { sniperQuoteHint } from '../utils/signal-sniper-quote';
 import { coolSniperRequests, noteSniperCall, sniperReadWait } from '../utils/signal-sniper-traffic';
 import { clearProposals, proposalsReady } from './state/actions';
 
@@ -25,32 +26,6 @@ const priceKey = template => JSON.stringify({
     ...template, amount: Number(template.amount), passthrough: undefined, req_id: undefined,
 });
 const accountKey = () => api_base.account_info?.loginid ?? api_base.account_info?.account_id;
-
-// An expired one-tick digit contract can narrow our two possible price
-// requests to one. Nothing returned here is a trade result or a buy signal.
-// The settled XML path must still choose an exact template and stake match.
-const nextQuoteHint = (engine, contract, template) => {
-    if (!contract || ![1, '1', true].includes(contract.is_expired) || contract.is_sold ||
-        !engine.expectedContractId(contract.contract_id) || Number(template.duration) !== 1 ||
-        template.duration_unit !== 't' || !['DIGITEVEN', 'DIGITODD'].includes(template.contract_type) ||
-        (contract.contract_type && contract.contract_type !== template.contract_type)) return null;
-    const symbol = template.underlying_symbol ?? template.symbol;
-    const market = contract.underlying_symbol ?? contract.underlying;
-    if (market && market !== symbol) return null;
-    const entry = Number(contract.entry_spot_time ?? contract.entry_tick_time);
-    const expiry = Number(contract.date_expiry);
-    const spot = contract.exit_spot ?? contract.exit_tick ??
-        (entry > 0 && entry === expiry ? contract.entry_spot ?? contract.entry_tick : null);
-    if (!['number', 'string'].includes(typeof spot) || !Number.isFinite(Number(spot)) || Number(spot) <= 0) return null;
-    const precision = contract.pip_size ?? engine.getPipSize?.();
-    if (!['string', 'number'].includes(typeof precision) || !String(precision).trim() || !Number.isInteger(Number(precision)) ||
-        Number(precision) < 0 || Number(precision) > 10) return null;
-    // Preserve significant trailing zeroes, e.g. 12.30 on a two-decimal index.
-    const formatted = Number(spot).toFixed(Number(precision));
-    if (Number(formatted) !== Number(spot) || !/\d$/.test(formatted)) return null;
-    const even = Number(formatted.slice(-1)) % 2 === 0;
-    return even === (template.contract_type === 'DIGITEVEN') ? 'reset' : 'double';
-};
 
 export default Engine =>
     class Proposal extends Engine {
@@ -121,22 +96,37 @@ export default Engine =>
             };
         }
 
+        observeSniperQuoteTick(tick) {
+            const pending = this.sniperPendingQuote;
+            const template = this.proposal_templates?.[0];
+            if (!pending || !template || !tick?.symbol || tick.symbol !== (template.underlying_symbol ?? template.symbol) ||
+                pending.api !== api_base.api || pending.account !== accountKey() || !this.expectedContractId(pending.contract)) return;
+            // Keep a bounded buffer on this order only. The shared feed may
+            // already have delivered the tick by the time expiry arrives.
+            const epoch = Number(tick.epoch);
+            if (!Number.isSafeInteger(epoch) || epoch <= 0) return;
+            pending.ticks.unshift({ symbol: tick.symbol, epoch, quote: tick.quote, pip_size: tick.pip_size });
+            if (pending.ticks.length > 4) pending.ticks.pop();
+            if (pending.expired && epoch === pending.expiry) this.prepareExpiredQuote(pending.expired);
+        }
+
         prepareExpiredQuote(contract) {
             const pending = this.sniperPendingQuote;
-            if (!pending || pending.contract !== String(contract.contract_id) ||
+            if (!pending || pending.contract !== String(contract.contract_id) || contract.is_sold ||
                 !this.expectedContractId(contract.contract_id) || ![1, true, '1'].includes(contract.is_expired)) return;
             if (pending.api !== api_base.api || pending.account !== accountKey() || !warmEligible(this)) return;
-            let hint = null;
-            try { hint = nextQuoteHint(this, contract, this.proposal_templates[0]); }
-            catch { /* Missing precision only affects speculative pricing. */ }
-            if (!hint) {
-                // A later status may include the missing spot or precision.
-                // Otherwise wait for ordinary pricing after the XML has run.
+            const hint = sniperQuoteHint(this, contract, this.proposal_templates[0], api_base);
+            recordSignalSniperSettlement('quote_hint', pending.contract, { source: hint.source });
+            if (!hint.plan) {
+                // A later status or the exact expiry tick can fill in the
+                // missing data. Never wait for either once the trade settles.
+                pending.expired = contract;
+                pending.expiry = Number(contract.date_expiry ?? contract.exit_spot_time ?? contract.exit_tick_time);
                 recordSignalSniperSettlement('quote_skipped', pending.contract, { reason: 'no_price_hint' });
                 return;
             }
             this.sniperPendingQuote = null;
-            this.prepareNextStakeQuotes(hint);
+            this.prepareNextStakeQuotes(hint.plan);
         }
 
         prepareNextStakeQuotes(hint = null) {
@@ -260,7 +250,7 @@ export default Engine =>
                     if (this.sniperSettlement && warmEligible(this)) {
                         this.sniperInitialStake ??= Number(this.proposal_templates[0].amount);
                         this.sniperPendingQuote = {
-                            contract: String(this.contractId), api: api_base.api, account: accountKey(),
+                            contract: String(this.contractId), api: api_base.api, account: accountKey(), ticks: [],
                         };
                     } else {
                         this.prepareNextStakeQuotes();
