@@ -31,11 +31,19 @@ export const createSignalSniperLossGuard = limit => {
     let net = 0;
     let reason = '';
     let runCurrency;
+    let stopCode = '';
     const settledIds = new Set();
-    const latch = message => {
-        if (!reason) reason = message;
+    const latch = (message, code = 'safety_check_failed') => {
+        if (!reason) {
+            reason = message;
+            stopCode = code;
+        }
         return reason;
     };
+    const stopAtLimit = () => latch(
+        'SignalSniper stopped: Loss value reached (' + limit + '). Session P/L: ' + net + '.',
+        'loss_limit_reached'
+    );
     // Only compensate binary floating point noise; the currency-rounded
     // broker P/L is recorded by Total.updateTotals.
     const atLeast = (a, b) => a >= b || Math.abs(a - b) <= Number.EPSILON * 4 * Math.max(1, Math.abs(a), Math.abs(b));
@@ -63,9 +71,10 @@ export const createSignalSniperLossGuard = limit => {
                 latch('SignalSniper stopped: could not verify settled profit/loss. Check account reports.');
                 return;
             }
-            if (atLeast(-net, limit)) latch('SignalSniper stopped: Loss value reached (' + limit + '). Session P/L: ' + net + '.');
+            if (atLeast(-net, limit)) stopAtLimit();
         },
         reached() { return reason; },
+        getStopCode() { return stopCode; },
         beforeBuy(amount, basis, currency) {
             if (reason) return reason;
             if (runCurrency && currency && currency !== runCurrency) return latch('SignalSniper stopped: account currency changed during the run.');
@@ -74,9 +83,12 @@ export const createSignalSniperLossGuard = limit => {
             if (basis !== 'stake' || !Number.isFinite(stake) || stake <= 0) {
                 return latch('SignalSniper stopped: cannot verify the maximum stake against Loss value.');
             }
-            if (atLeast(-net, limit)) return latch('SignalSniper stopped: Loss value reached (' + limit + '). Session P/L: ' + net + '.');
+            if (atLeast(-net, limit)) return stopAtLimit();
             if (over(stake - net, limit)) {
-                return latch('SignalSniper stopped: next stake would exceed Loss value (' + limit + '). Session P/L: ' + net + '.');
+                const remaining = Number((limit + net).toPrecision(15));
+                return latch('SignalSniper stopped before buying. Next stake ' + stake +
+                    ' exceeds the remaining loss budget of ' + remaining +
+                    '. Loss value ' + limit + '. Run P/L ' + net + '.', 'next_stake_exceeds_limit');
             }
             return '';
         },

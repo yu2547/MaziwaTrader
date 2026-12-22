@@ -7,6 +7,7 @@ import { api_base } from '../../api/api-base';
 import Interface from '../Interface';
 import { isSignalSniperFastExecution } from './fast-bot-execution';
 import { isSlowExecution } from './run-pacing';
+import { markTiming } from './run-timing';
 import { createScope } from './cliTools';
 
 JSInterpreter.prototype.takeStateSnapshot = function (indexed = false) {
@@ -127,7 +128,14 @@ const Interpreter = () => {
             js_interpreter.nativeToPseudo((...args) => {
                 const { start } = bot_interface;
                 if (shouldRestartOnError(bot)) {
-                    $scope.startState = js_interpreter.takeStateSnapshot(indexedSnapshot());
+                    // On the SignalSniper FAST path, rejected prices recover
+                    // inside purchase(). Other restarts create a fresh scope in
+                    // init() before reading startState, so they cannot restore
+                    // this deep copy. Keep all time-machine snapshots intact.
+                    const fast = indexedSnapshot();
+                    $scope.startState = fast && !timeMachineEnabled(bot)
+                        ? undefined
+                        : js_interpreter.takeStateSnapshot(fast);
                 }
                 start(...args);
             })
@@ -253,6 +261,7 @@ const Interpreter = () => {
                     return;
                 }
                 if (sessionLossGuard && (bot.tradeEngine.contractId || bot.tradeEngine.signal_sniper_buy_pending)) {
+                    markTiming('run_stop', { reason: 'unconfirmed_contract' });
                     // Never start a fresh engine with an unreconciled purchase
                     // or contract whose final P/L is still unknown.
                     globalObserver.emit('ui.log.error', 'SignalSniper stopped: check the open or unconfirmed contract in account reports before restarting.');
@@ -260,6 +269,9 @@ const Interpreter = () => {
                     return;
                 }
                 if (shouldStopOnError(bot, e?.code)) {
+                    if (sessionLossGuard) {
+                        markTiming('run_stop', { reason: sessionLossGuard.getStopCode() || 'purchase_error' });
+                    }
                     globalObserver.emit('ui.log.error', e.message);
                     globalObserver.emit('bot.click_stop');
                     return;

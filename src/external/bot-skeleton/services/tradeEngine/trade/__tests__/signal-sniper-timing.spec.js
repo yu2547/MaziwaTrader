@@ -166,3 +166,49 @@ describe('SignalSniper timing diagnostics', () => {
         unsubscribe();
     });
 });
+
+describe('SignalSniper run stop details', () => {
+    it('attaches a blocked next stake to the last settlement without adding a trade or contaminating another run', () => {
+        const { recorder, at } = setup();
+        const first = recorder.start({ market: '1HZ25V', direction: 'DIGITEVEN' });
+        trade(recorder, at, 0);
+        recorder.mark('run_stop', { reason: 'next_stake_exceeds_limit' });
+        recorder.stop(first);
+        const second = recorder.start({ market: '1HZ25V', direction: 'DIGITEVEN' });
+        trade(recorder, at, 3000);
+        recorder.stop(second);
+        const rows = recorder.getRows();
+        expect(rows.length).toBe(2);
+        expect(rows[0].status).toBe('settled');
+        expect(rows[0].stop_reason).toBe('next_stake_exceeds_limit');
+        expect(rows[1].stop_reason).toBe(undefined);
+        expect(timingRowsToCsv(rows).includes('next_stake_exceeds_limit')).toBe(true);
+    });
+
+    it('records a blocked first stake without a quote or an order', () => {
+        const { recorder } = setup();
+        const id = recorder.start({ market: '1HZ50V', direction: 'DIGITODD' });
+        recorder.mark('run_stop', { reason: 'next_stake_exceeds_limit' });
+        recorder.stop(id);
+        const [row] = recorder.getRows();
+        expect(row.status).toBe('stopped_before_purchase');
+        expect(row.buy_sent_utc).toBeNull();
+        expect(row.stop_reason).toBe('next_stake_exceeds_limit');
+    });
+
+    it('distinguishes advance prices at the same stake and at a changed stake', () => {
+        const { recorder, at } = setup();
+        recorder.start({ market: '1HZ25V', direction: 'DIGITEVEN' });
+        trade(recorder, at, 0);
+        [false, true].forEach((changedStake, i) => {
+            const offset = 3000 + i * 3000;
+            recorder.mark('advance_quote', { requested: offset - 2000, ready: offset - 1500, changedStake });
+            at(offset, 'buy_sent');
+            at(offset + 200, 'buy_accepted');
+            at(offset + 2400, 'settled');
+            recorder.report();
+        });
+        expect(recorder.getRows().map(row => row.changed_stake_quote_used)).toEqual([false, false, true]);
+        expect(recorder.getRows()[2].quote_before_previous_settlement).toBe(true);
+    });
+});

@@ -38,24 +38,24 @@ const setup = (alter = reply => reply) => {
 
 test('advance quote stays isolated and is consumed once for the matching changed stake', async () => {
     const { engine, calls, finish } = setup();
-    engine.prepareChangedStakeQuotes();
+    engine.prepareNextStakeQuotes();
     await Promise.resolve();
-    expect(calls.map(x => [x.proposal, x.amount, x.buy])).toEqual([[1, 200, undefined]]);
+    expect(calls.map(x => [x.proposal, x.amount, x.buy])).toEqual([[1, 100, undefined], [1, 200, undefined]]);
     expect(engine.data.proposals).toEqual([]);
     finish();
-    expect(engine.useChangedStakeQuote()).toBe(true);
+    expect(engine.useNextStakeQuote()).toBe(true);
     expect(engine.selectProposal('DIGITEVEN')).toEqual({ id: 'q200', askPrice: 200 });
-    expect(engine.useChangedStakeQuote()).toBe(false);
+    expect(engine.useNextStakeQuote()).toBe(false);
 });
 
 test('can reset to the original amount after a larger stake', async () => {
     const { engine, finish, template } = setup();
     engine.sniperInitialStake = 100;
     template.amount = 200;
-    engine.prepareChangedStakeQuotes();
+    engine.prepareNextStakeQuotes();
     await Promise.resolve();
     finish(100);
-    expect(engine.useChangedStakeQuote()).toBe(true);
+    expect(engine.useNextStakeQuote()).toBe(true);
     expect(engine.selectProposal('DIGITEVEN').askPrice).toBe(100);
 });
 
@@ -73,11 +73,11 @@ test('rejects wrong stake, open or unrelated contract, changed market, side, cur
         e => { e.$scope = { stopped: true }; },
     ]) {
         const { engine, finish } = setup();
-        engine.prepareChangedStakeQuotes();
+        engine.prepareNextStakeQuotes();
         await Promise.resolve();
         finish();
         change(engine);
-        expect(engine.useChangedStakeQuote()).toBe(false);
+        expect(engine.useNextStakeQuote()).toBe(false);
     }
 });
 
@@ -89,15 +89,15 @@ test('bad or late speculative responses cannot become active', async () => {
         () => ({ error: { code: 'RateLimit' } }),
     ]) {
         const { engine, finish } = setup(alter);
-        engine.prepareChangedStakeQuotes();
+        engine.prepareNextStakeQuotes();
         await Promise.resolve();
         finish();
-        expect(engine.useChangedStakeQuote()).toBe(false);
+        expect(engine.useNextStakeQuote()).toBe(false);
     }
     const { engine, finish } = setup();
-    engine.prepareChangedStakeQuotes();
+    engine.prepareNextStakeQuotes();
     finish();
-    expect(engine.useChangedStakeQuote()).toBe(false);
+    expect(engine.useNextStakeQuote()).toBe(false);
     await Promise.resolve();
     expect(engine.data.proposals).toEqual([]);
 });
@@ -105,10 +105,10 @@ test('bad or late speculative responses cannot become active', async () => {
 test('other bots and virtual hook do not prefetch', () => {
     const { engine, calls } = setup();
     engine.early_settlement_delay = 1350;
-    engine.prepareChangedStakeQuotes();
+    engine.prepareNextStakeQuotes();
     engine.early_settlement_delay = 1100;
     engine.virtual_hook = { is_enabled: true };
-    engine.prepareChangedStakeQuotes();
+    engine.prepareNextStakeQuotes();
     expect(calls).toEqual([]);
 });
 
@@ -116,23 +116,64 @@ test('a failed price does not disable prefetch on the next purchase or reuse a t
     let fail = true;
     const { engine, calls, template, finish } = setup(reply => fail ? { error: { code: 'Unavailable' } } : reply);
     template.req_id = 77;
-    engine.prepareChangedStakeQuotes();
+    engine.prepareNextStakeQuotes();
     await Promise.resolve();
     fail = false;
     engine.contractId = 43;
-    engine.prepareChangedStakeQuotes();
+    engine.prepareNextStakeQuotes();
     await Promise.resolve();
-    expect(calls.length).toBe(2);
-    expect(calls[1].req_id).toBe(undefined);
+    expect(calls.length).toBe(4);
+    expect(calls.every(request => request.req_id === undefined)).toBe(true);
     finish();
     engine.data.contract.contract_id = 43;
-    expect(engine.useChangedStakeQuote()).toBe(true);
+    expect(engine.useNextStakeQuote()).toBe(true);
 });
 
 test('rate limits suspend speculative requests', async () => {
     const { engine, calls } = setup(() => ({ error: { code: 'RateLimit' } }));
-    engine.prepareChangedStakeQuotes();
+    engine.prepareNextStakeQuotes();
     await Promise.resolve();
-    engine.prepareChangedStakeQuotes();
-    expect(calls.length).toBe(1);
+    engine.prepareNextStakeQuotes();
+    expect(calls.length).toBe(2);
+});
+
+test('after raising the stake only reset and doubled prices are prepared, without a live proposal', async () => {
+    const { engine, calls, finish, template } = setup();
+    engine.sniperInitialStake = 100;
+    template.amount = 200;
+    engine.trade_option = { amount: 200 };
+    engine.renewProposalsOnPurchase();
+    await Promise.resolve();
+    expect(calls.map(req => req.amount)).toEqual([100, 400]);
+    expect(engine.data.proposals).toEqual([]);
+    expect(engine.isNewTradeOption({ amount: 200 })).toBe(true);
+    finish(400);
+    expect(engine.useNextStakeQuote()).toBe(true);
+    expect(engine.selectProposal('DIGITEVEN').askPrice).toBe(400);
+});
+
+test('a rejected alternate quote cannot interrupt an open contract or block a same-stake win', async () => {
+    const { engine, calls, finish } = setup(reply => {
+        if (reply.echo_req.amount === 200) throw new Error('Unavailable');
+        return reply;
+    });
+    engine.renewProposalsOnPurchase();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(calls.length).toBe(2);
+    expect(engine.data.proposals).toEqual([]);
+    finish(100);
+    expect(engine.useNextStakeQuote()).toBe(true);
+    expect(engine.selectProposal('DIGITEVEN').askPrice).toBe(100);
+});
+
+test('expired or missing same-stake quotes require fresh pricing after settlement', async () => {
+    const { engine, finish } = setup(() => ({ error: { code: 'Unavailable' } }));
+    engine.trade_option = { amount: 100 };
+    engine.renewProposalsOnPurchase();
+    await Promise.resolve();
+    finish(100);
+    expect(engine.isNewTradeOption({ amount: 100 })).toBe(true);
+    expect(engine.useNextStakeQuote()).toBe(false);
+    expect(engine.data.proposals).toEqual([]);
 });

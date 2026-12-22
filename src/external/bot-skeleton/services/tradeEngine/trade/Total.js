@@ -84,11 +84,11 @@ export default Engine =>
         }
 
         getTotalProfit(toString, currency) {
-            const accountStat = this.getAccountStat();
-
-            return toString && accountStat.totalProfit !== 0
-                ? getRoundedNumber(+accountStat.totalProfit, currency)
-                : +accountStat.totalProfit;
+            // SignalSniper's Income Target and journal must use the same
+            // confirmed run ledger as Loss value. Account statistics can
+            // include other runs or be cleared while this one is still active.
+            const profit = this.signal_sniper_loss_guard?.getNetProfit() ?? this.getAccountStat().totalProfit;
+            return toString && profit !== 0 ? getRoundedNumber(+profit, currency) : +profit;
         }
 
         /* eslint-enable */

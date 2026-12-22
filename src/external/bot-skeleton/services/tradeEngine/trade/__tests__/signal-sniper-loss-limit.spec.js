@@ -74,3 +74,22 @@ describe('SignalSniper Loss value', () => {
         expect(Boolean(guard.reached())).toBe(true);
     });
 });
+
+describe('SignalSniper loss diagnostics', () => {
+    it('distinguishes a blocked next stake from a reached limit without changing the budget', () => {
+        const guard = createSignalSniperLossGuard(500);
+        record(guard, 1, 169);
+        record(guard, 2, -100);
+        record(guard, 3, -200);
+        expect(guard.beforeBuy(369, 'stake')).toBe('');
+        const message = guard.beforeBuy(400, 'stake');
+        expect(message.includes('400')).toBe(true);
+        expect(message.includes('369')).toBe(true);
+        expect(guard.getStopCode()).toBe('next_stake_exceeds_limit');
+        expect(guard.getNetProfit()).toBe(-131);
+        expect(guard.beforeBuy(1, 'stake')).toBe(message);
+        const hit = createSignalSniperLossGuard(50);
+        record(hit, 1, -50);
+        expect(hit.getStopCode()).toBe('loss_limit_reached');
+    });
+});

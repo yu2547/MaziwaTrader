@@ -1,6 +1,7 @@
 import { observer as globalObserver } from '../../../utils/observer';
 import { isSignalSniperFastExecution } from '../utils/fast-bot-execution';
 import { createDetails } from '../utils/helpers';
+import { markTiming } from '../utils/run-timing';
 
 const getBotInterface = tradeEngine => {
     let cachedContract;
@@ -35,7 +36,15 @@ const getBotInterface = tradeEngine => {
             if (reason) globalObserver.emit('ui.log.error', reason);
             return Boolean(reason);
         },
-        isTradeAgain: result => globalObserver.emit('bot.trade_again', result),
+        isTradeAgain: result => {
+            const guard = tradeEngine.signal_sniper_loss_guard;
+            if (!result && guard) {
+                // A custom after-purchase block can end for other reasons.
+                // Never infer a target hit from a generic stop.
+                markTiming('run_stop', { reason: guard.getStopCode() || 'strategy_finished' });
+            }
+            return globalObserver.emit('bot.trade_again', result);
+        },
         readDetails: i => getDetail(i - 1),
     };
 };
