@@ -55,7 +55,7 @@ export default Engine =>
                     template => template.contract_type === this.fast_bot_purchase_type
                 );
             }
-            if (!this.useChangedStakeQuote()) this.renewProposalsOnPurchase();
+            if (!this.useNextStakeQuote()) this.renewProposalsOnPurchase();
         }
 
         selectProposal(contract_type) {
@@ -94,7 +94,7 @@ export default Engine =>
             };
         }
 
-        prepareChangedStakeQuotes() {
+        prepareNextStakeQuotes() {
             this.sniperQuotes = null;
             if (!this.contractId || !warmEligible(this) || !accountKey() || performance.now() < (this.sniperResumeAt ?? 0)) return;
             const [template] = this.proposal_templates;
@@ -108,10 +108,12 @@ export default Engine =>
             const configured = reset?.type === 'math_number' ? Number(reset.getFieldValue('NUM')) : NaN;
             const resetStake = Number.isFinite(configured) && configured > 0 ? configured : this.sniperInitialStake;
             const api = api_base.api;
-            const batch = { api, account: accountKey(), contract: String(this.contractId), prices: new Map() };
+            const batch = { api, account: accountKey(), contract: String(this.contractId), stake, prices: new Map() };
             this.sniperQuotes = batch;
-            for (const amount of new Set([stake * 2, resetStake])) {
-                if (amount === stake || !Number.isFinite(amount)) continue;
+            // The standard strategy either resets or doubles. A third quote
+            // for the previous, raised stake competes with both and is unused.
+            for (const amount of new Set([resetStake, stake * 2])) {
+                if (!Number.isFinite(amount)) continue;
                 const reference = warmPrefix + getUUID();
                 const request = { ...template, amount, passthrough: { ...template.passthrough, purchase_reference: reference } };
                 // Never inherit a transport-assigned id from the ordinary request.
@@ -154,7 +156,7 @@ export default Engine =>
             }
         }
 
-        useChangedStakeQuote() {
+        useNextStakeQuote() {
             const batch = this.sniperQuotes;
             this.sniperQuotes = null;
             if (!batch || this.contractId || !warmEligible(this) || batch.api !== api_base.api ||
@@ -170,7 +172,9 @@ export default Engine =>
             this.clearProposalWatchdog();
             this.store.dispatch(clearProposals());
             this.data.proposals = [{ id: price.id, ask_price: price.ask_price, ...template.passthrough }];
-            markTiming('changed_stake_quote', { requested: price.requested, ready: price.ready });
+            markTiming('advance_quote', {
+                requested: price.requested, ready: price.ready, changedStake: Number(template.amount) !== batch.stake,
+            });
             // makeDirectPurchaseDecision calls checkProposalReady immediately
             // after makeProposals. All ordinary purchase and loss gates still run.
             return true;
@@ -179,11 +183,19 @@ export default Engine =>
         renewProposalsOnPurchase() {
             this.data.proposals = [];
             this.store.dispatch(clearProposals());
-            this.requestProposals();
-            if (this.contractId && isSignalSniperFastExecution(this)) {
-                try { this.prepareChangedStakeQuotes(); }
-                catch { this.sniperQuotes = null; } // Optional pricing cannot interrupt settlement.
+            if (this.contractId && isSignalSniperFastExecution(this) && !isSlowExecution()) {
+                // While an order is open, every next price is speculative. The
+                // normal request path retries or emits engine errors even if
+                // the strategy never chooses that price. Isolate both quotes.
+                // Invalidate the template cache so even a same-stake restart
+                // gets a new reference and a fresh request on any cache miss.
+                this.trade_option = null;
+                this.clearProposalWatchdog();
+                try { this.prepareNextStakeQuotes(); }
+                catch { this.sniperQuotes = null; }
+                return;
             }
+            this.requestProposals();
         }
 
         // Reports where the handshake stalled instead of letting the run hang

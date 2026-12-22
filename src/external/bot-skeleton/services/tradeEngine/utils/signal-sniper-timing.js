@@ -23,7 +23,7 @@ const fields = [
     'broker_entry_epoch_s', 'broker_exit_epoch_s', 'broker_expiry_epoch_s', 'broker_sell_transaction_epoch_s',
     'accepted_to_first_status_ms', 'accepted_to_sell_event_ms', 'accepted_to_first_lookup_ms',
     'sold_received_to_settled_ms', 'previous_settlement_to_quote_request_ms', 'advance_quote_miss',
-    'accepted_to_second_lookup_ms', 'broker_entry_gap_s',
+    'accepted_to_second_lookup_ms', 'broker_entry_gap_s', 'stop_reason',
 ];
 
 // Broker epochs are optional and generally second precision. Do not infer
@@ -143,10 +143,14 @@ export const createSignalSniperTimingRecorder = ({
         if (!active || active.id !== id) return;
         if (active.trade) {
             append(active.trade, active.trade.accepted == null ? 'stopped_before_acceptance' : 'stopped_before_settlement', now());
-        } else if (!active.sequence && active.quote) {
-            // A run with no purchase at all is useful for diagnosing a quote stall.
+        } else if (!active.sequence && (active.quote || active.stopReason)) {
+            // A first stake can be blocked even on the direct path without a quote.
             append(newTrade(), 'stopped_before_purchase', now());
         }
+        // Attach the stop to this run's last real row. Never invent an
+        // extra trade when a limit prevented a purchase between contracts.
+        const last = rows[rows.length - 1];
+        if (last?.run_id === id && active.stopReason) last.stop_reason = active.stopReason;
         active = null;
         publish();
     };
@@ -166,8 +170,11 @@ export const createSignalSniperTimingRecorder = ({
         if (!active) return;
         const time = now();
         switch (stage) {
-            case 'changed_stake_quote':
-                active.quote = { requested: timing.requested, ready: timing.ready, changedStake: true };
+            case 'run_stop':
+                active.stopReason = timing.reason;
+                break;
+            case 'advance_quote':
+                active.quote = { requested: timing.requested, ready: timing.ready, changedStake: timing.changedStake };
                 break;
             case 'advance_miss':
                 active.advanceMiss = timing.reason;
