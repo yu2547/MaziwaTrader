@@ -41,6 +41,10 @@ export default Engine =>
                         source = data.echo_req.subscribe ? 'socket_contract_stream' : 'socket_lookup_reply';
                     }
                     this.onOpenContract(data.proposal_open_contract, source);
+                } else if (data.msg_type === 'tick' && this.sniperSettlement && this.sniperPendingQuote) {
+                    // Reuse the existing socket. A pricing error must not interrupt settlement.
+                    try { this.observeSniperQuoteTick?.(data.tick); }
+                    catch { /* fall back to ordinary pricing */ }
                 } else if (data.msg_type === 'transaction' && data.transaction?.action === 'sell') {
                     recordSignalSniperSettlement('sell_event', data.transaction.contract_id, data.transaction);
                     this.sniperSettlement?.onSell(data.transaction.contract_id);
@@ -244,6 +248,7 @@ export default Engine =>
                 this.stoppedSniperContract = this.contractId;
                 this.sniperSettlement.stop();
                 this.sniperSettlement = null;
+                this.sniperPendingQuote = null;
             }
             cancelEarlySettlementCheck(this);
             if (this.contract_watchdog) {

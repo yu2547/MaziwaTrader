@@ -28,6 +28,7 @@ const fields = [
     'status_rate_limits', 'first_recovery_reason', 'status_max_defer_ms',
     'buy_to_sell_event_ms', 'sell_event_to_sold_ms',
     'next_quote_plan', 'advance_requests_for_next', 'live_quote_attempts', 'quote_budget_wait_ms', 'sniper_calls_60s_peak', 'expiry_to_sold_ms',
+    'next_quote_source',
 ];
 
 // Broker epochs are optional and generally second precision. Do not infer
@@ -79,7 +80,7 @@ export const createSignalSniperTimingRecorder = ({
         firstLookup: null, secondLookup: null, firstLookupReply: null, lookupRequests: 0,
         soldReceived: null, soldSource: null, statusUpdates: 0,
         streamRequests: 0, streamRequest: null, streamAck: null, rateLimits: 0, recoveryReason: null, maxDefer: 0,
-        nextQuotePlan: null, nextQuoteRequests: 0, callsPeak: null,
+        nextQuotePlan: null, nextQuoteSource: null, nextQuoteRequests: 0, callsPeak: null,
         brokerEntry: null, brokerExit: null, brokerExpiry: null, brokerSell: null,
     });
 
@@ -126,6 +127,7 @@ export const createSignalSniperTimingRecorder = ({
             first_lookup_reply_utc: iso(trade.firstLookupReply),
             lookup_requests_before_settlement: trade.lookupRequests,
             next_quote_plan: trade.nextQuotePlan,
+            next_quote_source: trade.nextQuoteSource,
             advance_requests_for_next: trade.nextQuoteRequests,
             live_quote_attempts: quote?.attempts ?? 0,
             quote_budget_wait_ms: quote?.wait ?? 0,
@@ -269,7 +271,9 @@ export const createSignalSniperTimingRecorder = ({
         if (['next_price', 'stream_requested', 'lookup_requested'].includes(stage) && Number.isFinite(details.requests)) {
             trade.callsPeak = Math.max(trade.callsPeak ?? 0, details.requests);
         }
-        if (stage === 'next_price') {
+        if (stage === 'quote_hint') {
+            trade.nextQuoteSource = details.source;
+        } else if (stage === 'next_price') {
             trade.nextQuotePlan = details.plan;
             trade.nextQuoteRequests++;
         } else if (stage === 'quote_skipped') {

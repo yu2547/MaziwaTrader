@@ -192,6 +192,95 @@ const prepare = (side = 'DIGITEVEN') => {
     return context;
 };
 const expired = { contract_id: 42, is_expired: 1, is_sold: 0, exit_spot: '12.30' };
+const expiryOnly = { ...expired, exit_spot: null, date_expiry: 17, underlying_symbol: '1HZ25V' };
+const marketTick = { symbol: '1HZ25V', epoch: 17, quote: 12.3, pip_size: 2 };
+
+test('the exact market tick can arrive before or after expiry and prepares at most one price', async () => {
+    for (const tickFirst of [true, false]) {
+        for (const side of ['DIGITEVEN', 'DIGITODD']) {
+            const { engine, calls, finish } = prepare(side);
+            engine.getPipSize = () => 0;
+            if (tickFirst) engine.observeSniperQuoteTick(marketTick);
+            else engine.prepareExpiredQuote(expiryOnly);
+            expect(calls.length).toBe(0);
+            if (tickFirst) engine.prepareExpiredQuote(expiryOnly);
+            else engine.observeSniperQuoteTick(marketTick);
+            engine.observeSniperQuoteTick(marketTick);
+            engine.prepareExpiredQuote(expiryOnly);
+            await Promise.resolve();
+            const amount = side === 'DIGITEVEN' ? 100 : 200;
+            expect(calls.map(r => [r.proposal, r.amount, r.buy])).toEqual([[1, amount, undefined]]);
+            expect(engine.data.proposals).toEqual([]);
+            expect(engine.contractId).toBe(42);
+            finish(amount);
+            expect(engine.useNextStakeQuote()).toBe(true);
+        }
+    }
+});
+
+test('can recover precision from a later matching tick if market metadata is still loading', () => {
+    const { engine, calls } = prepare();
+    engine.getPipSize = () => { throw new Error('Tick service not ready'); };
+    engine.prepareExpiredQuote({ ...expiryOnly, entry_spot_time: 17, entry_spot: 12.3 });
+    expect(calls.length).toBe(0);
+    engine.observeSniperQuoteTick({ ...marketTick, pip_size: 3 });
+    expect(calls.map(r => r.amount)).toEqual([100]);
+});
+
+test('uses the legacy symbol and exit tick time on a plain volatility index', () => {
+    const { engine, calls, template } = prepare('DIGITODD');
+    engine.early_settlement_delay = 2100;
+    delete template.underlying_symbol;
+    template.symbol = 'R_100';
+    engine.observeSniperQuoteTick({ ...marketTick, symbol: 'R_100', quote: 12.313, pip_size: 3 });
+    engine.prepareExpiredQuote({ ...expired, exit_spot: null, exit_tick_time: 17, underlying: 'R_100' });
+    expect(calls.map(r => [r.symbol, r.contract_type, r.amount])).toEqual([['R_100', 'DIGITODD', 100]]);
+});
+
+test('uses existing history only at expiry with precision from matching symbol metadata', () => {
+    for (const info of [{ symbol: '1HZ25V', pip: '0.01' }, { underlying_symbol: '1HZ25V', pip_size: 0.01 }]) {
+        const { engine, calls } = prepare();
+        const ticks = new Map([['1HZ25V', [{ epoch: 17, quote: 12.31 }, { epoch: 18, quote: 12.32 }]]]);
+        engine.$scope = { ticksService: { ticks } };
+        engine.getPipSize = () => undefined;
+        api_base.active_symbols = [info];
+        try {
+            engine.prepareExpiredQuote(expiryOnly);
+            expect(calls.map(r => r.amount)).toEqual([200]);
+        } finally {
+            delete api_base.active_symbols;
+        }
+    }
+});
+
+test('ignores unrelated ticks, missing precision, conflicting prices and inactive runs', () => {
+    for (const delta of [
+        { epoch: 16 }, { epoch: 18 }, { symbol: '1HZ50V' }, { quote: 'NaN' },
+        { pip_size: undefined }, { pip_size: -1 }, { pip_size: 0.015 },
+    ]) {
+        const { engine, calls } = prepare();
+        engine.getPipSize = () => undefined;
+        engine.prepareExpiredQuote(expiryOnly);
+        engine.observeSniperQuoteTick({ ...marketTick, ...delta });
+        expect(calls.length).toBe(0);
+    }
+    for (const change of [
+        e => { e.$scope = { stopped: true }; }, e => { e.contractId = 43; },
+        () => { api_base.api = {}; }, () => { api_base.account_info.loginid = 'new'; },
+    ]) {
+        const { engine, calls } = prepare();
+        engine.prepareExpiredQuote(expiryOnly);
+        change(engine);
+        engine.observeSniperQuoteTick(marketTick);
+        expect(calls.length).toBe(0);
+    }
+    const { engine, calls } = prepare();
+    engine.observeSniperQuoteTick(marketTick);
+    engine.prepareExpiredQuote({ ...expiryOnly, exit_spot: '12.31' });
+    engine.prepareExpiredQuote({ ...expiryOnly, exit_spot_time: 18 });
+    engine.prepareExpiredQuote({ ...expiryOnly, contract_type: 'DIGITODD' });
+    expect(calls.length).toBe(0);
+});
 
 test('the FAST watcher requests one isolated quote per expiry and preserves trailing zeroes on both sides', async () => {
     for (const [side, spot, next] of [

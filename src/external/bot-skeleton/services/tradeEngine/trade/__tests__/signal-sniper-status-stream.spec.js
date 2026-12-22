@@ -41,6 +41,7 @@ const createSocket = handler => {
     api_base.api = api;
     return {
         requests,
+        tick: tick => receive({ data: { msg_type: 'tick', tick } }),
         status: contract => receive({ data: { msg_type: 'proposal_open_contract', proposal_open_contract: contract } }),
         sale: id => receive({ data: { msg_type: 'transaction', transaction: { action: 'sell', contract_id: id } } }),
     };
@@ -65,6 +66,28 @@ const start = (handler = async () => ({ subscription: { id: 'owned' } }), symbol
 describe('SignalSniper FAST contract confirmation', () => {
     beforeEach(() => { jest.useFakeTimers(); });
     afterEach(() => jest.useRealTimers());
+
+    it('only forwards ticks during an active FAST quote and detaches on settlement and stop', async () => {
+        const { engine, tick, status, buy, requests } = start();
+        await flush();
+        engine.observeSniperQuoteTick = jest.fn();
+        const data = { symbol: '1HZ100V', quote: 11.23, pip_size: 2, epoch: 123 };
+        tick(data);
+        engine.sniperPendingQuote = {};
+        tick(data);
+        expect(engine.observeSniperQuoteTick).toHaveBeenCalledTimes(1);
+        expect(engine.updateTotals).not.toHaveBeenCalled();
+        expect(requests.length).toBe(1);
+        status(sold());
+        expect(engine.sniperPendingQuote).toBe(null);
+        buy(2);
+        tick(data);
+        engine.sniperPendingQuote = {};
+        engine.stopContractWatchdog();
+        tick(data);
+        expect(engine.sniperPendingQuote).toBe(null);
+        expect(engine.observeSniperQuoteTick).toHaveBeenCalledTimes(1);
+    });
 
     it('uses a single subscription per contract, including past both reported stalls', async () => {
         const { requests, status, sale, engine, buy } = start();
@@ -338,6 +361,9 @@ describe('SignalSniper status timing fields', () => {
         recorder.observeSettlement('status_rate_limit', 2, { wait: 2000 });
         time = 1000;
         recorder.observeSettlement('contract_status', 1, { is_expired: 1 });
+        recorder.observeSettlement('quote_hint', 1, { source: 'missing_precision' });
+        recorder.observeSettlement('quote_hint', 1, { source: 'live_tick' });
+        recorder.observeSettlement('quote_hint', 2, { source: 'wrong_contract' });
         recorder.observeSettlement('next_price', 1, { plan: 'reset', requests: 52 });
         time = 2500;
         recorder.observeSettlement('sell_event', 1);
@@ -353,6 +379,7 @@ describe('SignalSniper status timing fields', () => {
         expect(row.live_quote_attempts).toBe(2);
         expect(row.advance_requests_for_next).toBe(1);
         expect(row.next_quote_plan).toBe('reset');
+        expect(row.next_quote_source).toBe('live_tick');
         expect(row.status_stream_ack_ms).toBe(380);
         expect(row.status_request_count).toBe(2);
         expect(row.lookup_requests_before_settlement).toBe(1);
