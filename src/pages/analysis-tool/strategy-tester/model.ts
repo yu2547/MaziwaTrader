@@ -1,10 +1,36 @@
 import { getLastDigit, toDecimalPlaces } from '@/utils/market-data/last-digit';
 
-export const MARKETS = [
-    { symbol: '1HZ10V', name: 'Volatility 10 (1s)' },
-    { symbol: '1HZ50V', name: 'Volatility 50 (1s)' },
-    { symbol: '1HZ100V', name: 'Volatility 100 (1s)' },
-];
+export type TVolatilityMarket = {
+    underlying_symbol: string;
+    underlying_symbol_name: string;
+    seconds: 1 | 2;
+    level: number;
+};
+
+// Use the same two volatility families as the Analysis Tool selector.
+// The numeric level distinguishes the indices within each group.
+export function volatilityMarkets(symbols: string[]): TVolatilityMarket[] {
+    const markets: TVolatilityMarket[] = [];
+    for (const symbol of new Set(symbols)) {
+        const parts = /^(?:1HZ(\d+)V|R_(\d+))$/.exec(symbol);
+        if (!parts) continue;
+        const level = Number(parts[1] ?? parts[2]);
+        const seconds = parts[1] ? 1 : 2;
+        markets.push({
+            underlying_symbol: symbol,
+            underlying_symbol_name: `Volatility ${level}${seconds === 1 ? ' (1s)' : ''} Index`,
+            seconds,
+            level,
+        });
+    }
+    return markets.sort((a, b) => a.seconds - b.seconds || a.level - b.level);
+}
+
+// The selector can still load tick history if the separate symbol lookup fails.
+export const DEFAULT_MARKETS = volatilityMarkets([
+    ...[10, 15, 25, 30, 50, 75, 90, 100].map(level => `1HZ${level}V`),
+    ...[10, 25, 50, 75, 100].map(level => `R_${level}`),
+]);
 export const SIDES = ['Even', 'Odd'] as const;
 export type TSide = (typeof SIDES)[number];
 export type TTickDigit = { epoch: number; digit: number };
@@ -44,7 +70,7 @@ const emptyOutcome = (): TOutcome => ({ wins: 0, losses: 0, recent: [] });
 
 // Prefix totals keep all lookbacks constant-time. Rank the 10 digits only
 // on a possible crossing or for the current dashboard, never per lookback.
-export function analyse(ticks: TTickDigit[]) {
+export function analyse(ticks: TTickDigit[], seconds: TVolatilityMarket['seconds'] = 1) {
     const n = ticks.length;
     if (n <= LOOKBACK) return null;
     const totals = new Uint16Array(n + 1);
@@ -85,9 +111,9 @@ export function analyse(ticks: TTickDigit[]) {
             return { counts, rank, windows, checks, match, results, digit, length: n };
         }
 
-        // A match is pending until the very next one-second tick exists.
-        // No result is inferred across a missing tick or a reconnect gap.
-        if (!match || ticks[end].epoch !== epoch + 1) continue;
+        // Score exactly one tick later. A two-second gap is normal for a
+        // plain index and a missed observation on a one-second index.
+        if (!match || ticks[end].epoch !== epoch + seconds) continue;
         const next = ticks[end].digit;
         const result = results[match];
         if (isWin(match, next)) result.wins++;

@@ -1,64 +1,128 @@
 import { useEffect, useState } from 'react';
 import type { public_market_feed } from '@/utils/market-data/public-market-feed';
-import { analyse, asDigit, HISTORY_SIZE, seedHistory, TReport, TTickDigit } from './model';
+import {
+    analyse,
+    asDigit,
+    DEFAULT_MARKETS,
+    HISTORY_SIZE,
+    seedHistory,
+    TReport,
+    TTickDigit,
+    TVolatilityMarket,
+    volatilityMarkets,
+} from './model';
 
-type TMarket = { report: TReport | null; state: 'loading' | 'waiting' | 'live' | 'stale' | 'error'; count: number };
-const loading: TMarket = { report: null, state: 'loading', count: 0 };
+type TFeed = typeof public_market_feed;
+export type TMarketData = {
+    report: TReport | null;
+    state: 'loading' | 'waiting' | 'live' | 'stale' | 'error';
+    count: number;
+    retry?: () => void;
+};
+const loading: TMarketData = { report: null, state: 'loading', count: 0 };
+const MAX_HISTORY_REQUESTS = 3;
 
-/** One independent history request per index, using the existing public socket. */
-export default function useMarket(symbol: string, feed: typeof public_market_feed, connected: boolean) {
-    const [market, setMarket] = useState<TMarket>(loading);
-    const [attempt, setAttempt] = useState(0);
+function watchMarket(
+    { underlying_symbol: symbol, seconds }: TVolatilityMarket,
+    feed: TFeed,
+    update: (data: TMarketData) => void
+) {
+    let active = true;
+    let seeded = false;
+    let ticks: TTickDigit[] = [];
+    let timer: ReturnType<typeof setTimeout>;
+
+    const publish = (live: boolean) => {
+        update({ report: analyse(ticks, seconds), state: live ? 'live' : 'waiting', count: ticks.length });
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            if (active) update({ ...loading, state: 'stale' });
+        }, 10000);
+    };
+
+    const unsubscribe = feed.subscribeTicks(symbol, quote => {
+        if (!active || quote.symbol !== symbol) return;
+        const tick = asDigit(quote.epoch, quote.quote, quote.pip_size);
+        if (!tick) return;
+        const last = ticks[ticks.length - 1];
+        if (last && tick.epoch < last.epoch) return;
+        if (last && tick.epoch === last.epoch) ticks[ticks.length - 1] = tick;
+        else ticks.push(tick);
+        if (ticks.length > HISTORY_SIZE) ticks.shift();
+        if (seeded) publish(true);
+    });
+
+    const ready = feed
+        .getTickHistory(symbol, HISTORY_SIZE)
+        .then(history => {
+            if (!active) return;
+            const lastLive = ticks[ticks.length - 1];
+            ticks = seedHistory(history, ticks);
+            seeded = true;
+            publish(lastLive?.epoch === ticks[ticks.length - 1].epoch);
+        })
+        .catch(() => {
+            if (active) update({ ...loading, state: 'error' });
+        });
+
+    return {
+        ready,
+        stop() {
+            active = false;
+            clearTimeout(timer);
+            unsubscribe();
+        },
+    };
+}
+
+/** Share each market's report between the picker and its comparison rows. */
+export default function useMarkets(feed: TFeed, connected: boolean) {
+    const [markets, setMarkets] = useState(DEFAULT_MARKETS);
+    const [bySymbol, setBySymbol] = useState<Record<string, TMarketData>>({});
 
     useEffect(() => {
         if (!connected) return;
         let active = true;
-        let seeded = false;
-        let ticks: TTickDigit[] = [];
-        let timer: ReturnType<typeof setTimeout>;
-        setMarket(loading);
+        const stops = new Map<string, () => void>();
+        setBySymbol({});
 
-        const publish = (live: boolean) => {
-            setMarket({ report: analyse(ticks), state: live ? 'live' : 'waiting', count: ticks.length });
-            clearTimeout(timer);
-            timer = setTimeout(() => {
-                if (active) setMarket(last => ({ ...last, state: 'stale' }));
-            }, 10000);
+        const load = (market: TVolatilityMarket) => {
+            if (!active) return;
+            const symbol = market.underlying_symbol;
+            const retry = () => {
+                if (!active) return;
+                stops.get(symbol)?.();
+                setBySymbol(last => ({ ...last, [symbol]: loading }));
+                void load(market);
+            };
+            const stream = watchMarket(market, feed, data => {
+                setBySymbol(last => ({ ...last, [symbol]: { ...data, retry } }));
+            });
+            stops.set(symbol, stream.stop);
+            return stream.ready;
         };
 
-        const unsubscribe = feed.subscribeTicks(symbol, quote => {
-            if (!active || quote.symbol !== symbol) return;
-            const tick = asDigit(quote.epoch, quote.quote, quote.pip_size);
-            if (!tick) return;
-            const last = ticks[ticks.length - 1];
-            if (last && tick.epoch < last.epoch) return;
-            if (last && tick.epoch === last.epoch) ticks[ticks.length - 1] = tick;
-            else ticks.push(tick);
-            if (ticks.length > HISTORY_SIZE) ticks.shift();
-            if (seeded) publish(true);
-        });
+        const start = async () => {
+            const symbols = await feed.getActiveSymbols().catch(() => []);
+            if (!active) return;
+            const listed = volatilityMarkets(symbols.map(item => item.underlying_symbol));
+            const available = listed.length ? listed : DEFAULT_MARKETS;
+            setMarkets(available);
 
-        feed.getTickHistory(symbol, HISTORY_SIZE)
-            .then(history => {
-                if (!active) return;
-                const lastLive = ticks[ticks.length - 1];
-                ticks = seedHistory(history, ticks);
-                seeded = true;
-                publish(lastLive?.epoch === ticks[ticks.length - 1].epoch);
-            })
-            .catch(() => {
-                if (!active) return;
-                setMarket({ ...loading, state: 'error' });
-            });
-
+            // Keep the initial 5,000-tick downloads bounded on the shared socket.
+            // A failed history frees its slot and can be retried independently.
+            const queue = [...available];
+            const worker = async () => {
+                while (active && queue.length) await load(queue.shift()!);
+            };
+            await Promise.all(Array.from({ length: MAX_HISTORY_REQUESTS }, worker));
+        };
+        void start();
         return () => {
             active = false;
-            clearTimeout(timer);
-            unsubscribe();
+            stops.forEach(stop => stop());
         };
-    }, [symbol, feed, connected, attempt]);
+    }, [feed, connected]);
 
-    return { ...(connected ? market : loading), retry: () => setAttempt(n => n + 1) };
+    return { markets, series: markets.map(m => (connected && bySymbol[m.underlying_symbol]) || loading) };
 }
-
-export type TMarketData = ReturnType<typeof useMarket>;

@@ -386,7 +386,9 @@
             flex-wrap: wrap;
         }
         .st-scroll {
-            overflow-x: auto;
+            max-height: clamp(360px, 60vh, 740px);
+            overflow: auto;
+            scrollbar-width: thin;
         }
         table {
             min-width: 980px;
@@ -414,6 +416,9 @@
             width: 28%;
         }
         thead {
+            position: sticky;
+            top: 0;
+            z-index: 1;
             background: var(--st-bg);
         }
         thead th {

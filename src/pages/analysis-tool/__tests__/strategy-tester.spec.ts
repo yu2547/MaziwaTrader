@@ -1,4 +1,14 @@
-import { analyse, asDigit, metrics, seedHistory, SIDES, TSide, TTickDigit } from '../strategy-tester/model';
+import {
+    analyse,
+    asDigit,
+    DEFAULT_MARKETS,
+    metrics,
+    seedHistory,
+    SIDES,
+    TSide,
+    TTickDigit,
+    volatilityMarkets,
+} from '../strategy-tester/model';
 
 const tick = (digit: number, epoch: number): TTickDigit => ({ digit, epoch });
 
@@ -13,6 +23,59 @@ function crossing(side: TSide) {
 }
 
 describe('Desktop strategy tester', () => {
+    it('provides all thirteen volatility indices when symbol discovery is unavailable', () => {
+        expect(DEFAULT_MARKETS.filter(m => m.seconds === 1).map(m => m.underlying_symbol)).toEqual([
+            '1HZ10V',
+            '1HZ15V',
+            '1HZ25V',
+            '1HZ30V',
+            '1HZ50V',
+            '1HZ75V',
+            '1HZ90V',
+            '1HZ100V',
+        ]);
+        expect(DEFAULT_MARKETS.filter(m => m.seconds === 2).map(m => m.underlying_symbol)).toEqual([
+            'R_10',
+            'R_25',
+            'R_50',
+            'R_75',
+            'R_100',
+        ]);
+    });
+
+    it('discovers new volatility levels, sorts numerically and excludes unrelated or duplicate symbols', () => {
+        const markets = volatilityMarkets([
+            'R_100',
+            '1HZ100V',
+            'R_10',
+            '1HZ10V',
+            'JD10',
+            'R_10',
+            'BOOM500',
+            '1HZ10V',
+            '1HZ150V',
+            'R_10X',
+        ]);
+        expect(markets.map(m => [m.underlying_symbol_name, m.seconds])).toEqual([
+            ['Volatility 10 (1s) Index', 1],
+            ['Volatility 100 (1s) Index', 1],
+            ['Volatility 150 (1s) Index', 1],
+            ['Volatility 10 Index', 2],
+            ['Volatility 100 Index', 2],
+        ]);
+    });
+
+    it.each([...SIDES])('scores %s on plain indices only at the next two-second tick', side => {
+        const ticks = crossing(side).map(t => tick(t.digit, t.epoch * 2));
+        const win = side === 'Even' ? 4 : 3;
+        const next = (epoch: number, digit = win) => analyse([...ticks, tick(digit, epoch)], 2)!.results[side];
+        expect(analyse(ticks, 2)!.match).toBe(side);
+        expect(next(2004)).toEqual({ wins: 1, losses: 0, recent: [win] });
+        expect(next(2004, 9 - win).losses).toBe(1);
+        expect(next(2003).recent).toEqual([]);
+        expect(next(2006).recent).toEqual([]);
+    });
+
     it.each([...SIDES])('only scores %s on the tick after a new crossing', side => {
         const ticks = crossing(side);
         const digit = side === 'Even' ? 6 : 7;

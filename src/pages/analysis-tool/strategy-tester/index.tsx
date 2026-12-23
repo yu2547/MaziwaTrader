@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { localize } from '@deriv-com/translations';
 import usePublicMarketFeed from '@/hooks/usePublicMarketFeed';
-import { HISTORY_SIZE, isWin, LOOKBACK, MARKETS, metrics, SIDES, TReport, TSettings, TSide } from './model';
-import useMarket, { TMarketData } from './use-market';
+import MarketOptions from '../market-options';
+import { HISTORY_SIZE, isWin, LOOKBACK, metrics, SIDES, TReport, TSettings, TSide, TVolatilityMarket } from './model';
+import useMarkets, { TMarketData } from './use-market';
 import './strategy-tester.scss';
 
 const INITIAL: TSettings = { stake: 200, gain: 162 };
@@ -69,7 +70,7 @@ function Settings({
                 </h3>
                 <p>
                     {localize(
-                        'Each match tests the next tick. Each loss costs one fixed stake. Changes recalculate all three markets.'
+                        'Each match tests the next tick. Each loss costs one fixed stake. Changes recalculate all markets.'
                     )}
                 </p>
                 <label>
@@ -273,10 +274,101 @@ function FeedStatus({ market }: { market: TMarketData }) {
     return <>{localize('Waiting for a live tick…')}</>;
 }
 
-function Results({ series, current, settings }: { series: TMarketData[]; current: number; settings: TSettings }) {
-    const [filter, setFilter] = useState<TSide | 'Both'>('Both');
+type TFilter = TSide | 'Both';
+
+// A tick for one symbol only changes that symbol's rows.
+const MarketRows = memo(function MarketRows({
+    marketInfo,
+    market,
+    index,
+    filter,
+    settings,
+}: {
+    marketInfo: TVolatilityMarket;
+    market: TMarketData;
+    index: number;
+    filter: TFilter;
+    settings: TSettings;
+}) {
     const visible = SIDES.filter(side => filter === 'Both' || filter === side);
-    const order = [current, ...MARKETS.map((_, i) => i).filter(i => i !== current)];
+    const report = market.state === 'live' && market.report;
+    const heading = (
+        <th scope='rowgroup' rowSpan={report ? visible.length : 1}>
+            <span className='st-market-name' data-index={index % 3}>
+                <Icon name='market' />
+                {marketInfo.underlying_symbol_name.replace(/ Index$/, '')}
+            </span>
+        </th>
+    );
+    return (
+        <tbody>
+            {report ? (
+                visible.map((side, row) => {
+                    const outcome = report.results[side];
+                    const { tests, rate, net } = metrics(outcome, settings);
+                    return (
+                        <tr key={side}>
+                            {row === 0 && heading}
+                            <th scope='row'>
+                                <span className='st-side' data-good={side === 'Even'}>
+                                    {localize(side)}
+                                </span>
+                            </th>
+                            <td>{tests}</td>
+                            <td>
+                                {outcome.wins} / {outcome.losses}
+                            </td>
+                            <td>
+                                <strong>{rate}</strong>
+                            </td>
+                            <td>
+                                <strong className={!net ? '' : net > 0 ? 'st-even' : 'st-odd'}>
+                                    {net === null ? '—' : (net < 0 ? '−' : net > 0 ? '+' : '') + dollars(Math.abs(net))}
+                                </strong>
+                            </td>
+                            <td>
+                                <div className='st-recent'>
+                                    {outcome.recent.length
+                                        ? outcome.recent.map((d, j) => (
+                                              <span
+                                                  key={j}
+                                                  data-good={isWin(side, d)}
+                                                  title={isWin(side, d) ? localize('Win') : localize('Loss')}
+                                              >
+                                                  {d}
+                                              </span>
+                                          ))
+                                        : localize('No completed tests')}
+                                </div>
+                            </td>
+                        </tr>
+                    );
+                })
+            ) : (
+                <tr>
+                    {heading}
+                    <td className='st-pending' colSpan={6}>
+                        <FeedStatus market={market} />
+                    </td>
+                </tr>
+            )}
+        </tbody>
+    );
+});
+
+function Results({
+    markets,
+    series,
+    current,
+    settings,
+}: {
+    markets: TVolatilityMarket[];
+    series: TMarketData[];
+    current: number;
+    settings: TSettings;
+}) {
+    const [filter, setFilter] = useState<TFilter>('Both');
+    const order = [current, ...markets.map((_, i) => i).filter(i => i !== current)];
     return (
         <section className='st-card st-results'>
             <div className='st-head'>
@@ -285,7 +377,8 @@ function Results({ series, current, settings }: { series: TMarketData[]; current
                     {localize('Next-tick results')}
                 </h3>
                 <span>
-                    {localize('Break-even')} {breakEven(settings)}
+                    {localize('{{count}} markets', { count: markets.length })} · {localize('Break-even')}{' '}
+                    {breakEven(settings)}
                 </span>
                 <div className='st-switch' role='group' aria-label={localize('Show results for')}>
                     {(['Both', ...SIDES] as const).map(side => (
@@ -295,7 +388,13 @@ function Results({ series, current, settings }: { series: TMarketData[]; current
                     ))}
                 </div>
             </div>
-            <div className='st-scroll'>
+            <div
+                className='st-scroll'
+                key={markets[current].underlying_symbol}
+                tabIndex={0}
+                role='region'
+                aria-label={localize('Market results')}
+            >
                 <table>
                     <thead>
                         <tr>
@@ -316,95 +415,45 @@ function Results({ series, current, settings }: { series: TMarketData[]; current
                             </th>
                         </tr>
                     </thead>
-                    {order.map(i => {
-                        const market = series[i];
-                        const report = market.state === 'live' && market.report;
-                        const heading = (
-                            <th scope='rowgroup' rowSpan={report ? visible.length : 1}>
-                                <span className='st-market-name' data-index={i}>
-                                    <Icon name='market' />
-                                    {MARKETS[i].name}
-                                </span>
-                            </th>
-                        );
-                        return (
-                            <tbody key={MARKETS[i].symbol}>
-                                {report ? (
-                                    visible.map((side, row) => {
-                                        const outcome = report.results[side];
-                                        const { tests, rate, net } = metrics(outcome, settings);
-                                        return (
-                                            <tr key={side}>
-                                                {row === 0 && heading}
-                                                <th scope='row'>
-                                                    <span className='st-side' data-good={side === 'Even'}>
-                                                        {localize(side)}
-                                                    </span>
-                                                </th>
-                                                <td>{tests}</td>
-                                                <td>
-                                                    {outcome.wins} / {outcome.losses}
-                                                </td>
-                                                <td>
-                                                    <strong>{rate}</strong>
-                                                </td>
-                                                <td>
-                                                    <strong className={!net ? '' : net > 0 ? 'st-even' : 'st-odd'}>
-                                                        {net === null
-                                                            ? '—'
-                                                            : (net < 0 ? '−' : net > 0 ? '+' : '') +
-                                                              dollars(Math.abs(net))}
-                                                    </strong>
-                                                </td>
-                                                <td>
-                                                    <div className='st-recent'>
-                                                        {outcome.recent.length
-                                                            ? outcome.recent.map((d, j) => (
-                                                                  <span
-                                                                      key={j}
-                                                                      data-good={isWin(side, d)}
-                                                                      title={
-                                                                          isWin(side, d)
-                                                                              ? localize('Win')
-                                                                              : localize('Loss')
-                                                                      }
-                                                                  >
-                                                                      {d}
-                                                                  </span>
-                                                              ))
-                                                            : localize('No completed tests')}
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })
-                                ) : (
-                                    <tr>
-                                        {heading}
-                                        <td className='st-pending' colSpan={6}>
-                                            <FeedStatus market={market} />
-                                        </td>
-                                    </tr>
-                                )}
-                            </tbody>
-                        );
-                    })}
+                    {order.map(i => (
+                        <MarketRows
+                            key={markets[i].underlying_symbol}
+                            marketInfo={markets[i]}
+                            market={series[i]}
+                            index={i}
+                            filter={filter}
+                            settings={settings}
+                        />
+                    ))}
                 </table>
             </div>
         </section>
     );
 }
 
+const MarketDetails = memo(function MarketDetails({ market }: { market: TMarketData }) {
+    return market.state === 'live' && market.report ? (
+        <div className='st-pair'>
+            <Distribution report={market.report} />
+            <EntryChecks report={market.report} />
+        </div>
+    ) : (
+        <div className='st-card st-loading' role='status'>
+            <FeedStatus market={market} />
+        </div>
+    );
+});
+
 export default function StrategyTester() {
     const { feed, isConnected } = usePublicMarketFeed();
-    const [current, setCurrent] = useState(0);
+    const { markets, series } = useMarkets(feed, isConnected);
+    const [symbol, setSymbol] = useState('1HZ10V');
+    const current = Math.max(
+        0,
+        markets.findIndex(m => m.underlying_symbol === symbol)
+    );
     const [settings, setSettings] = useState(INITIAL);
     const [open, setOpen] = useState(false);
-    const series = [
-        useMarket(MARKETS[0].symbol, feed, isConnected),
-        useMarket(MARKETS[1].symbol, feed, isConnected),
-        useMarket(MARKETS[2].symbol, feed, isConnected),
-    ];
     const market = series[current];
     return (
         <div className='mw-strategy-tester'>
@@ -422,14 +471,10 @@ export default function StrategyTester() {
                     <Icon name='market' />
                     <select
                         aria-label={localize('Select market')}
-                        value={current}
-                        onChange={e => setCurrent(Number(e.target.value))}
+                        value={markets[current].underlying_symbol}
+                        onChange={e => setSymbol(e.target.value)}
                     >
-                        {MARKETS.map((m, i) => (
-                            <option value={i} key={m.symbol}>
-                                {m.name} Index
-                            </option>
-                        ))}
+                        <MarketOptions symbols={markets} />
                     </select>
                 </label>
                 <button type='button' className='st-primary' onClick={() => setOpen(true)}>
@@ -443,17 +488,8 @@ export default function StrategyTester() {
                 </div>
             ) : (
                 <>
-                    {market.state === 'live' && market.report ? (
-                        <div className='st-pair'>
-                            <Distribution report={market.report} />
-                            <EntryChecks report={market.report} />
-                        </div>
-                    ) : (
-                        <div className='st-card st-loading' role='status'>
-                            <FeedStatus market={market} />
-                        </div>
-                    )}
-                    <Results current={current} series={series} settings={settings} />
+                    <MarketDetails market={market} />
+                    <Results markets={markets} current={current} series={series} settings={settings} />
                 </>
             )}
             <div className='st-note'>
