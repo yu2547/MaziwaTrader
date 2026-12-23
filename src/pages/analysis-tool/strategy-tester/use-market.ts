@@ -31,9 +31,23 @@ function watchMarket(
     let seeded = false;
     let ticks: TTickDigit[] = [];
     let timer: ReturnType<typeof setTimeout>;
+    let expiry: ReturnType<typeof setTimeout>;
+    let liveEpoch = 0;
+    let validUntil = 0;
 
     const publish = (live: boolean) => {
-        update({ report: analyse(ticks, seconds), state: live ? 'live' : 'waiting', count: ticks.length });
+        const report = analyse(ticks, seconds);
+        const remaining = validUntil - performance.now();
+        const fresh = live && (!report?.match || remaining > 0);
+        update({ report, state: fresh ? 'live' : 'waiting', count: ticks.length });
+        clearTimeout(expiry);
+        // A match applies to the next tick only. Never keep an entry visible
+        // for the full feed timeout when that tick is delayed or missing.
+        if (fresh && report?.match) {
+            expiry = setTimeout(() => {
+                if (active) update({ report, state: 'waiting', count: ticks.length });
+            }, remaining);
+        }
         clearTimeout(timer);
         timer = setTimeout(() => {
             if (active) update({ ...loading, state: 'stale' });
@@ -46,6 +60,10 @@ function watchMarket(
         if (!tick) return;
         const last = ticks[ticks.length - 1];
         if (last && tick.epoch < last.epoch) return;
+        if (tick.epoch !== liveEpoch) {
+            liveEpoch = tick.epoch;
+            validUntil = performance.now() + seconds * 1000;
+        }
         if (last && tick.epoch === last.epoch) ticks[ticks.length - 1] = tick;
         else ticks.push(tick);
         if (ticks.length > HISTORY_SIZE) ticks.shift();
@@ -70,6 +88,7 @@ function watchMarket(
         stop() {
             active = false;
             clearTimeout(timer);
+            clearTimeout(expiry);
             unsubscribe();
         },
     };
@@ -81,10 +100,10 @@ export default function useMarkets(feed: TFeed, connected: boolean) {
     const [bySymbol, setBySymbol] = useState<Record<string, TMarketData>>({});
 
     useEffect(() => {
+        setBySymbol({});
         if (!connected) return;
         let active = true;
         const stops = new Map<string, () => void>();
-        setBySymbol({});
 
         const load = (market: TVolatilityMarket) => {
             if (!active) return;

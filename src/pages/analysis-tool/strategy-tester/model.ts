@@ -140,3 +140,36 @@ export function metrics({ wins, losses }: TOutcome, { stake, gain }: TSettings) 
         net: tests ? wins * gain - losses * stake : null,
     };
 }
+
+export type TSideFilter = TSide | 'Both';
+export type TMarketScore = { index: number; side: TSide; wins: number; tests: number };
+
+function compareScores(a: TMarketScore, b: TMarketScore) {
+    // Compare unrounded win fractions. A tested 0% still precedes missing data.
+    if (!a.tests || !b.tests) return b.tests - a.tests;
+    return b.wins * a.tests - a.wins * b.tests || b.tests - a.tests;
+}
+
+export function rankMarkets(reports: (Pick<TReport, 'results' | 'match'> | null)[], filter: TSideFilter) {
+    const visible = SIDES.filter(side => filter === 'Both' || filter === side);
+    const matches: TMarketScore[] = [];
+    const ranking = reports.map((report, index) => {
+        const scores = visible.map(side => {
+            const result = report?.results[side];
+            const wins = result?.wins ?? 0;
+            const score = { index, side, wins, tests: wins + (result?.losses ?? 0) };
+            // Only the side that passed the four checks can represent this market for entry.
+            if (report?.match === side) matches.push(score);
+            return score;
+        });
+        return scores.sort(compareScores)[0];
+    });
+    ranking.sort(compareScores);
+    matches.sort(compareScores);
+    return {
+        ranking,
+        leader: ranking[0]?.tests ? ranking[0] : null,
+        entry: matches[0] ?? null,
+        live: reports.filter(Boolean).length,
+    };
+}

@@ -3,6 +3,7 @@ import {
     asDigit,
     DEFAULT_MARKETS,
     metrics,
+    rankMarkets,
     seedHistory,
     SIDES,
     TSide,
@@ -141,5 +142,61 @@ describe('Desktop strategy tester', () => {
             net: -166,
         });
         expect(metrics({ wins: 0, losses: 0, recent: [] }, settings)).toEqual({ tests: 0, rate: '—', net: null });
+    });
+});
+
+describe('Desktop market ranking', () => {
+    const outcome = (wins: number, losses: number) => ({ wins, losses, recent: [] });
+    const report = (even: number[], odd: number[], match?: TSide) => ({
+        match,
+        results: { Even: outcome(even[0], even[1]), Odd: outcome(odd[0], odd[1]) },
+    });
+
+    it('ranks each market once by its best tested side using unrounded fractions', () => {
+        const list = [
+            report([0, 0], [1, 1]),
+            report([500, 501], [0, 0]),
+            report([10, 10], [2, 3]),
+            report([0, 1], [7, 1]),
+            report([0, 0], [0, 0]),
+            report([0, 1], [0, 0]),
+        ];
+        const { ranking, leader, entry } = rankMarkets(list, 'Both');
+        expect(ranking.map(s => s.index)).toEqual([3, 2, 0, 1, 5, 4]);
+        expect(leader).toEqual({ index: 3, side: 'Odd', wins: 7, tests: 8 });
+        expect(entry).toBeNull();
+        expect(rankMarkets(list, 'Even').leader).toEqual({ index: 2, side: 'Even', wins: 10, tests: 20 });
+        expect(rankMarkets(list, 'Odd').ranking.every(score => score.side === 'Odd')).toBe(true);
+    });
+
+    it('scores the matching side independently of the historical leader and selected side', () => {
+        const list = [
+            report([35, 0], [1, 9], 'Odd'),
+            report([7, 3], [14, 6], 'Even'),
+            report([10, 4], [28, 12], 'Odd'),
+        ];
+        const both = rankMarkets(list, 'Both');
+        expect(both.leader?.index).toBe(0);
+        expect(both.entry).toEqual({ index: 2, side: 'Odd', wins: 28, tests: 40 });
+        expect(rankMarkets(list, 'Even').entry?.index).toBe(1);
+        expect(rankMarkets([list[0]], 'Even').entry).toBeNull();
+        expect(rankMarkets([null, list[1]], 'Odd').entry).toBeNull();
+    });
+
+    it('allows a fresh four-check match even when there are few or no completed tests', () => {
+        const first = report([0, 0], [0, 0], 'Odd');
+        const single = report([1, 0], [0, 0], 'Even');
+        expect(rankMarkets([first], 'Both').entry).toEqual({ index: 0, side: 'Odd', wins: 0, tests: 0 });
+        expect(rankMarkets([first, single], 'Both').entry).toEqual({ index: 1, side: 'Even', wins: 1, tests: 1 });
+    });
+
+    it('keeps all 13 rows, including stale and empty feeds, without inventing test rates', () => {
+        const empty = DEFAULT_MARKETS.map((_, i) => (i % 2 === 0 ? null : report([0, 0], [0, 0])));
+        const result = rankMarkets(empty, 'Both');
+        expect(result.ranking).toHaveLength(13);
+        expect(result.live).toBe(6);
+        expect(result.leader).toBeNull();
+        expect(result.entry).toBeNull();
+        expect(rankMarkets([], 'Even').leader).toBeNull();
     });
 });
