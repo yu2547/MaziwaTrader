@@ -31,7 +31,7 @@ const RECENT_COLLAPSED = 10;
 const RECENT_EXPANDED = 50;
 
 /** Digit circle colours, by the digit's standing in the live sample. */
-type TStanding = 'highest' | 'second_highest' | 'lowest' | 'second_lowest' | 'none';
+type TStanding = 'highest' | 'second_highest' | 'third_highest' | 'lowest' | 'second_lowest' | 'none';
 
 const DigitCircle = ({
     digit,
@@ -222,6 +222,7 @@ const Dcircles = observer(() => {
         const order = distribution.map((pct, digit) => ({ pct, digit })).sort((a, b) => b.pct - a.pct);
         if (order[0]) result[order[0].digit] = 'highest';
         if (order[1]) result[order[1].digit] = 'second_highest';
+        if (order[2]) result[order[2].digit] = 'third_highest';
         if (order[9]) result[order[9].digit] = 'lowest';
         if (order[8]) result[order[8].digit] = 'second_lowest';
         return result;
@@ -406,14 +407,7 @@ const Dcircles = observer(() => {
                         />
                     ))}
                 </div>
-                {/* One entry per state the circles above can actually be in.
-                The circles rank four ways - highest, second highest, second
-                lowest, lowest - and mark the current digit on top of that, but
-                the legend named only three of the five and carried no colour at
-                all, so the blue and orange circles had nothing explaining them.
-                The swatches are the circle fills; the ▼ is the marker the
-                current digit already wears. Ranking, colours and counts are
-                untouched - this only says out loud what they already mean. */}
+                {/* The marker follows the current digit independently of its frequency rank. */}
                 <div className='mw-dcircles__legend'>
                     <span className='mw-dcircles__legend-item'>
                         <span className='mw-dcircles__legend-marker' aria-hidden='true'>
@@ -434,6 +428,13 @@ const Dcircles = observer(() => {
                             aria-hidden='true'
                         />
                         {localize('2nd most frequent')}
+                    </span>
+                    <span className='mw-dcircles__legend-item'>
+                        <span
+                            className='mw-dcircles__legend-swatch mw-dcircles__legend-swatch--third_highest'
+                            aria-hidden='true'
+                        />
+                        {localize('3rd most frequent')}
                     </span>
                     <span className='mw-dcircles__legend-item'>
                         <span

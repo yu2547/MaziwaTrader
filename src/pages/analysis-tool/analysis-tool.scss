@@ -1,6 +1,7 @@
 $mw-green: #22a06b;
 $mw-red: #e04b4b;
 $mw-blue: #1a5cff;
+$mw-purple: #793bd1;
 $mw-orange: #f2960d;
 $mw-grey: #7d8fa3;
 $analysis-tab-blue: #3b82f6;
@@ -533,6 +534,12 @@ $analysis-tab-navy: #1e3a8a;
             color: #fff;
         }
 
+        &--third_highest {
+            background: $mw-purple;
+            border-color: $mw-purple;
+            color: #fff;
+        }
+
         &--lowest {
             background: $mw-red;
             border-color: $mw-red;
@@ -614,6 +621,10 @@ $analysis-tab-navy: #1e3a8a;
 
         &--second_highest {
             background: $mw-blue;
+        }
+
+        &--third_highest {
+            background: $mw-purple;
         }
 
         &--second_lowest {
