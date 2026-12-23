@@ -1,0 +1,478 @@
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { localize } from '@deriv-com/translations';
+import usePublicMarketFeed from '@/hooks/usePublicMarketFeed';
+import { HISTORY_SIZE, isWin, LOOKBACK, MARKETS, metrics, SIDES, TReport, TSettings, TSide } from './model';
+import useMarket, { TMarketData } from './use-market';
+import './strategy-tester.scss';
+
+const INITIAL: TSettings = { stake: 200, gain: 162 };
+const dollars = (cents: number) => '$' + (cents / 100).toFixed(2);
+const breakEven = ({ stake, gain }: TSettings) => ((100 * stake) / (stake + gain)).toFixed(2) + '%';
+const pct = (count: number, total: number) => ((100 * count) / total).toFixed(1) + '%';
+const paths = {
+    chart: 'M3 3v18h18M8 16v-6m5 6V5m5 11v-4',
+    checks: 'M3 6l2 2 4-5M3 16l2 2 4-5M13 6h8m-8 10h8',
+    table: 'M3 3h18v18H3zM3 9h18M3 15h18M12 3v18',
+    settings: 'M3 6h4m4 0h10M3 18h10m4 0h4M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+    market: 'M5 4v5m0 6v5m-2-11h4v6H3zM12 2v3m0 8v4m-2-12h4v8h-4zM19 5v6m0 6v5m-2-11h4v6h-4z',
+    clock: 'M12 3a9 9 0 1 0 .01 0M12 7v5h4',
+    info: 'M12 3a9 9 0 1 0 .01 0M12 11v5m0-9v.2',
+    check: 'M5 12l4 4L19 6',
+    close: 'M6 6l12 12M18 6L6 18',
+};
+const Icon = ({ name }: { name: keyof typeof paths }) => (
+    <svg
+        aria-hidden='true'
+        width='20'
+        height='20'
+        viewBox='0 0 24 24'
+        stroke='currentColor'
+        fill='none'
+        strokeWidth='2'
+        strokeLinecap='round'
+        strokeLinejoin='round'
+    >
+        <path d={paths[name]} />
+    </svg>
+);
+
+function Settings({
+    initial,
+    apply,
+    close,
+}: {
+    initial: TSettings;
+    apply: (values: TSettings) => void;
+    close: () => void;
+}) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const [stake, setStake] = useState((initial.stake / 100).toFixed(2));
+    const [gain, setGain] = useState((initial.gain / 100).toFixed(2));
+    const values = { stake: Math.round(Number(stake) * 100), gain: Math.round(Number(gain) * 100) };
+    const valid = values.stake > 0 && values.gain > 0;
+    useEffect(() => {
+        dialog.current?.showModal();
+    }, []);
+    return (
+        <dialog className='st-settings' ref={dialog} onCancel={close} aria-labelledby='st-settings-title'>
+            <form
+                onSubmit={e => {
+                    e.preventDefault();
+                    if (valid) apply(values);
+                }}
+            >
+                <h3 id='st-settings-title'>
+                    {localize('Test settings')}
+                    <button type='button' aria-label={localize('Close')} onClick={close}>
+                        <Icon name='close' />
+                    </button>
+                </h3>
+                <p>
+                    {localize(
+                        'Each match tests the next tick. Each loss costs one fixed stake. Changes recalculate all three markets.'
+                    )}
+                </p>
+                <label>
+                    {localize('Stake per test (USD)')}
+                    <input
+                        type='number'
+                        required
+                        min='0.01'
+                        step='0.01'
+                        max='999999.99'
+                        value={stake}
+                        onChange={e => setStake(e.target.value)}
+                    />
+                </label>
+                <label>
+                    {localize('Net profit per win (USD)')}
+                    <input
+                        type='number'
+                        required
+                        min='0.01'
+                        step='0.01'
+                        max='999999.99'
+                        value={gain}
+                        onChange={e => setGain(e.target.value)}
+                    />
+                </label>
+                <p>
+                    {localize('Break-even win rate')} <b>{valid ? breakEven(values) : '—'}</b>
+                </p>
+                <div className='st-actions'>
+                    <button
+                        type='button'
+                        onClick={() => {
+                            setStake((INITIAL.stake / 100).toFixed(2));
+                            setGain((INITIAL.gain / 100).toFixed(2));
+                        }}
+                    >
+                        {localize('Reset')}
+                    </button>
+                    <button type='submit' className='st-primary' disabled={!valid}>
+                        {localize('Apply settings')}
+                    </button>
+                </div>
+            </form>
+        </dialog>
+    );
+}
+
+function Distribution({ report }: { report: TReport }) {
+    const { counts, rank, windows, digit } = report;
+    return (
+        <section className='st-card'>
+            <div className='st-head'>
+                <h3>
+                    <Icon name='chart' />
+                    {localize('Digit distribution')}
+                </h3>
+                <span>{localize('Last 1,000 ticks')}</span>
+            </div>
+            <div className='st-digits'>
+                {counts.map((count, value) => (
+                    <div
+                        className='st-digit'
+                        key={value}
+                        data-rank={rank.indexOf(value) + 1}
+                        aria-current={digit === value}
+                    >
+                        <strong>{value}</strong>
+                        {pct(count, LOOKBACK)}
+                    </div>
+                ))}
+            </div>
+            <div className='st-bars'>
+                <b>{localize('Ticks')}</b>
+                <b className='st-even'>{localize('Even')}</b>
+                <span />
+                <b className='st-odd'>{localize('Odd')}</b>
+                {windows.map(({ size, even, previous }) => {
+                    const change = previous === null ? 0 : even - previous;
+                    return (
+                        <Fragment key={size}>
+                            <b>{size.toLocaleString('en-US')}</b>
+                            <b className='st-even'>
+                                {pct(even, size)} {change > 0 ? '↑' : change < 0 ? '↓' : '–'}
+                            </b>
+                            <span className='st-track' aria-hidden='true'>
+                                <span style={{ width: pct(even, size) }} />
+                            </span>
+                            <b className='st-odd'>
+                                {pct(size - even, size)} {change < 0 ? '↑' : change > 0 ? '↓' : '–'}
+                            </b>
+                        </Fragment>
+                    );
+                })}
+            </div>
+            <div className='st-note'>
+                <Icon name='info' />
+                {localize('Arrows compare each period with the one before it.')}
+            </div>
+        </section>
+    );
+}
+
+function EntryChecks({ report }: { report: TReport }) {
+    const { checks, match, windows } = report;
+    const labels = [
+        localize('Crossed above 52% on 1,000 ticks'),
+        localize('Leads over 100 ticks'),
+        localize('Leads over 250 ticks'),
+        localize('At least 2 of the top 3 digits'),
+    ];
+    const even = windows[windows.length - 1].even;
+    const lead = even > LOOKBACK / 2 ? 'Even' : 'Odd';
+    const share = pct(Math.max(even, LOOKBACK - even), LOOKBACK);
+    const reasons = [
+        Math.max(even, LOOKBACK - even) <= 520
+            ? localize('is at {{share}}. Waiting for a move above 52%.', { share })
+            : localize('is already above 52%. Only a new crossing counts.'),
+        localize('does not lead over 100 ticks.'),
+        localize('does not lead over 250 ticks.'),
+        localize('has fewer than two of the top three digits.'),
+    ];
+    const explanation = match
+        ? localize(match) + ' ' + localize('met all four rules. Waiting for the next tick.')
+        : even === LOOKBACK / 2
+          ? localize('Even and Odd are tied over 1,000 ticks.')
+          : localize(lead) + ' ' + reasons[checks[lead].indexOf(false)];
+    return (
+        <section className='st-card st-checks' data-match={!!match}>
+            <div className='st-head'>
+                <h3>
+                    <Icon name='checks' />
+                    {localize('Entry checks')}
+                </h3>
+                <strong className='st-status' role='status'>
+                    <Icon name={match ? 'check' : 'clock'} />
+                    {match ? localize(match) + ' ' + localize('MATCH') : localize('WAIT')}
+                </strong>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th>{localize('Rule')}</th>
+                        <th className='st-even'>{localize('Even')}</th>
+                        <th className='st-odd'>{localize('Odd')}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {labels.map((label, i) => (
+                        <tr key={label}>
+                            <th scope='row'>{label}</th>
+                            {SIDES.map(side => (
+                                <td key={side}>
+                                    <span
+                                        className='st-mark'
+                                        data-pass={checks[side][i]}
+                                        role='img'
+                                        aria-label={checks[side][i] ? localize('Met') : localize('Unmet')}
+                                    >
+                                        <Icon name={checks[side][i] ? 'check' : 'close'} />
+                                    </span>
+                                </td>
+                            ))}
+                        </tr>
+                    ))}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th>{localize('Rules met')}</th>
+                        {SIDES.map(side => (
+                            <td key={side}>{checks[side].filter(Boolean).length} / 4</td>
+                        ))}
+                    </tr>
+                </tfoot>
+            </table>
+            <div className='st-explanation'>
+                <Icon name={match ? 'check' : 'clock'} />
+                {explanation}
+            </div>
+        </section>
+    );
+}
+
+function FeedStatus({ market }: { market: TMarketData }) {
+    if (market.state === 'error' || market.state === 'stale')
+        return (
+            <span className='st-feed'>
+                {market.state === 'error' ? localize('History unavailable') : localize('Tick stream paused')}
+                <button type='button' onClick={market.retry}>
+                    {localize('Retry')}
+                </button>
+            </span>
+        );
+    if (market.state === 'loading') return <>{localize('Loading tick history…')}</>;
+    if (!market.report)
+        return (
+            <>
+                {localize('Collecting ticks')} ({market.count} / {LOOKBACK + 1})
+            </>
+        );
+    return <>{localize('Waiting for a live tick…')}</>;
+}
+
+function Results({ series, current, settings }: { series: TMarketData[]; current: number; settings: TSettings }) {
+    const [filter, setFilter] = useState<TSide | 'Both'>('Both');
+    const visible = SIDES.filter(side => filter === 'Both' || filter === side);
+    const order = [current, ...MARKETS.map((_, i) => i).filter(i => i !== current)];
+    return (
+        <section className='st-card st-results'>
+            <div className='st-head'>
+                <h3>
+                    <Icon name='table' />
+                    {localize('Next-tick results')}
+                </h3>
+                <span>
+                    {localize('Break-even')} {breakEven(settings)}
+                </span>
+                <div className='st-switch' role='group' aria-label={localize('Show results for')}>
+                    {(['Both', ...SIDES] as const).map(side => (
+                        <button type='button' key={side} aria-pressed={filter === side} onClick={() => setFilter(side)}>
+                            {localize(side)}
+                        </button>
+                    ))}
+                </div>
+            </div>
+            <div className='st-scroll'>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>{localize('Market')}</th>
+                            <th>{localize('Side')}</th>
+                            <th>{localize('Tests')}</th>
+                            <th>{localize('Wins / losses')}</th>
+                            <th>{localize('Win rate')}</th>
+                            <th>{localize('Net P&L')}</th>
+                            <th>
+                                {localize('Last 8 digits')}{' '}
+                                <span className='st-key'>
+                                    <i />
+                                    {localize('Win')}
+                                    <i />
+                                    {localize('Loss')}
+                                </span>
+                            </th>
+                        </tr>
+                    </thead>
+                    {order.map(i => {
+                        const market = series[i];
+                        const report = market.state === 'live' && market.report;
+                        const heading = (
+                            <th scope='rowgroup' rowSpan={report ? visible.length : 1}>
+                                <span className='st-market-name' data-index={i}>
+                                    <Icon name='market' />
+                                    {MARKETS[i].name}
+                                </span>
+                            </th>
+                        );
+                        return (
+                            <tbody key={MARKETS[i].symbol}>
+                                {report ? (
+                                    visible.map((side, row) => {
+                                        const outcome = report.results[side];
+                                        const { tests, rate, net } = metrics(outcome, settings);
+                                        return (
+                                            <tr key={side}>
+                                                {row === 0 && heading}
+                                                <th scope='row'>
+                                                    <span className='st-side' data-good={side === 'Even'}>
+                                                        {localize(side)}
+                                                    </span>
+                                                </th>
+                                                <td>{tests}</td>
+                                                <td>
+                                                    {outcome.wins} / {outcome.losses}
+                                                </td>
+                                                <td>
+                                                    <strong>{rate}</strong>
+                                                </td>
+                                                <td>
+                                                    <strong className={!net ? '' : net > 0 ? 'st-even' : 'st-odd'}>
+                                                        {net === null
+                                                            ? '—'
+                                                            : (net < 0 ? '−' : net > 0 ? '+' : '') +
+                                                              dollars(Math.abs(net))}
+                                                    </strong>
+                                                </td>
+                                                <td>
+                                                    <div className='st-recent'>
+                                                        {outcome.recent.length
+                                                            ? outcome.recent.map((d, j) => (
+                                                                  <span
+                                                                      key={j}
+                                                                      data-good={isWin(side, d)}
+                                                                      title={
+                                                                          isWin(side, d)
+                                                                              ? localize('Win')
+                                                                              : localize('Loss')
+                                                                      }
+                                                                  >
+                                                                      {d}
+                                                                  </span>
+                                                              ))
+                                                            : localize('No completed tests')}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })
+                                ) : (
+                                    <tr>
+                                        {heading}
+                                        <td className='st-pending' colSpan={6}>
+                                            <FeedStatus market={market} />
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        );
+                    })}
+                </table>
+            </div>
+        </section>
+    );
+}
+
+export default function StrategyTester() {
+    const { feed, isConnected } = usePublicMarketFeed();
+    const [current, setCurrent] = useState(0);
+    const [settings, setSettings] = useState(INITIAL);
+    const [open, setOpen] = useState(false);
+    const series = [
+        useMarket(MARKETS[0].symbol, feed, isConnected),
+        useMarket(MARKETS[1].symbol, feed, isConnected),
+        useMarket(MARKETS[2].symbol, feed, isConnected),
+    ];
+    const market = series[current];
+    return (
+        <div className='mw-strategy-tester'>
+            <div className='st-toolbar'>
+                <div className='st-summary'>
+                    <h2>
+                        {localize('Even & Odd')} <span>{localize('Simulation')}</span>
+                    </h2>
+                    <div>
+                        1 {localize('tick')} · {dollars(settings.stake)} {localize('stake')} · {dollars(settings.gain)}{' '}
+                        {localize('profit per win')}
+                    </div>
+                </div>
+                <label className='st-picker'>
+                    <Icon name='market' />
+                    <select
+                        aria-label={localize('Select market')}
+                        value={current}
+                        onChange={e => setCurrent(Number(e.target.value))}
+                    >
+                        {MARKETS.map((m, i) => (
+                            <option value={i} key={m.symbol}>
+                                {m.name} Index
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <button type='button' className='st-primary' onClick={() => setOpen(true)}>
+                    <Icon name='settings' />
+                    {localize('Test settings')}
+                </button>
+            </div>
+            {!isConnected ? (
+                <div className='st-card st-loading' role='status'>
+                    {localize('Waiting for the market feed…')}
+                </div>
+            ) : (
+                <>
+                    {market.state === 'live' && market.report ? (
+                        <div className='st-pair'>
+                            <Distribution report={market.report} />
+                            <EntryChecks report={market.report} />
+                        </div>
+                    ) : (
+                        <div className='st-card st-loading' role='status'>
+                            <FeedStatus market={market} />
+                        </div>
+                    )}
+                    <Results current={current} series={series} settings={settings} />
+                </>
+            )}
+            <div className='st-note'>
+                <Icon name='info' />
+                {localize(
+                    'Simulated results use up to {{count}} recent ticks per market. Each match tests the following tick. No trades are placed.',
+                    { count: HISTORY_SIZE.toLocaleString('en-US') }
+                )}
+            </div>
+            {open && (
+                <Settings
+                    initial={settings}
+                    apply={values => {
+                        setSettings(values);
+                        setOpen(false);
+                    }}
+                    close={() => setOpen(false)}
+                />
+            )}
+        </div>
+    );
+}
