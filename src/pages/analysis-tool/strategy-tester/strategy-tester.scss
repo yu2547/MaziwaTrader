@@ -1,3 +1,21 @@
+// The desktop drawer is fixed over the workspace. Cap the active tester
+// instead of subtracting the drawer twice on routes that already reserve it.
+@media (width >= 1280px) {
+    body:has(.run-panel__container.dc-drawer--open) .analysis-tool:has(.mw-strategy-tester) {
+        max-width: calc(100vw - 38.2rem);
+    }
+    .main-body:has(> .analysis-tool .mw-strategy-tester) {
+        min-height: 0;
+        flex-basis: 0;
+    }
+}
+@media (1280px <= width <= 1380px) {
+    .analysis-tool:has(.mw-strategy-tester) .analysis-tool__nav-item {
+        padding-inline: 1rem;
+        min-width: 7rem;
+    }
+}
+
 .mw-strategy-tester {
     --st-ink: #152b43;
     --st-soft: #506780;
@@ -12,7 +30,7 @@
     --st-highlight: #f6faff;
     width: 100%;
     min-height: 100%;
-    padding: 24px max(20px, (100% - 1344px) / 2) 32px;
+    padding: 24px max(20px, (100% - 1344px) / 2) 100px;
     color: var(--st-ink);
     background: var(--st-bg);
     font-size: 15px;
@@ -132,6 +150,8 @@
             pointer-events: none;
         }
         select {
+            appearance: auto;
+            line-height: normal;
             padding-left: 44px;
             width: 282px;
         }
@@ -541,7 +561,64 @@
             flex: 1;
         }
     }
-    @container (max-width: 1050px) {
+    @container (max-width: 1100px) {
+        h3 {
+            font-size: 17px;
+        }
+        .st-head,
+        .st-explanation,
+        .st-note,
+        table,
+        table thead {
+            font-size: 13px;
+        }
+        .st-pair {
+            grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr);
+            gap: 12px;
+            .st-card {
+                padding: 16px;
+            }
+        }
+        .st-digit {
+            width: 9%;
+            font-size: clamp(10px, 1.1cqw, 12px);
+            &[aria-current='true'] {
+                outline-width: 2px;
+                outline-offset: 1px;
+            }
+        }
+        .st-bars {
+            grid-template-columns: 46px 65px 1fr 65px;
+            font-size: 14px;
+            column-gap: 8px;
+        }
+        .st-checks tr > :not(:first-child) {
+            width: 14%;
+        }
+        .st-results {
+            table {
+                min-width: 800px;
+            }
+            th,
+            td {
+                padding-inline: 7px;
+            }
+            .st-side {
+                width: 50px;
+            }
+            .st-recent {
+                gap: 4px;
+                span {
+                    width: 20px;
+                    height: 20px;
+                }
+            }
+            .st-key i {
+                margin-left: 8px;
+            }
+        }
+    }
+    @container (max-width: 825px) {
         .st-pair {
             grid-template-columns: 1fr;
         }
