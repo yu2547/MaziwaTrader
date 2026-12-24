@@ -4,6 +4,7 @@ import { observer } from 'mobx-react-lite';
 import ChunkLoader from '@/components/loader/chunk-loader';
 import { useTranslations } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
+import useEntrySound from './strategy-tester/use-entry-sound';
 import './analysis-tool.scss';
 
 /**
@@ -71,6 +72,7 @@ const AnalysisTool = observer(() => {
     const [selection, setView] = useState<TAnalysisView>('dcircles');
     // A resize must also unmount the tester and release its tick streams.
     const view = selection === 'strategy_tester' && !isDesktop ? 'dcircles' : selection;
+    const entrySound = useEntrySound(view === 'strategy_tester');
     const views = isDesktop ? VIEWS : VIEWS.filter(item => item.id !== 'strategy_tester');
     const { localize } = useTranslations();
 
@@ -89,7 +91,10 @@ const AnalysisTool = observer(() => {
                             'analysis-tool__nav-item--active': view === item.id,
                         })}
                         aria-current={view === item.id}
-                        onClick={() => setView(item.id)}
+                        onClick={() => {
+                            if (item.id === 'strategy_tester' && view !== item.id) entrySound.open();
+                            setView(item.id);
+                        }}
                     >
                         {item.id === 'strategy_tester' && (
                             <svg
@@ -114,7 +119,7 @@ const AnalysisTool = observer(() => {
             <div className='analysis-tool__view'>
                 <Suspense fallback={<ChunkLoader message={localize('Loading...')} />}>
                     {view === 'dcircles' && <Dcircles />}
-                    {view === 'strategy_tester' && <StrategyTester />}
+                    {view === 'strategy_tester' && <StrategyTester sound={entrySound} />}
                     {view === 'signals' && <Signals />}
                     {view === 'dp_tools' && <DpTools />}
                     {view === 'sl_tools' && <NotConnected title={localize('SL Tools')} />}

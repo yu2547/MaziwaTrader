@@ -17,6 +17,7 @@ export type TMarketData = {
     report: TReport | null;
     state: 'loading' | 'waiting' | 'live' | 'stale' | 'error';
     count: number;
+    matchTick?: { epoch: number; validUntil: number };
     retry?: () => void;
 };
 const loading: TMarketData = { report: null, state: 'loading', count: 0 };
@@ -39,7 +40,12 @@ function watchMarket(
         const report = analyse(ticks, seconds);
         const remaining = validUntil - performance.now();
         const fresh = live && (!report?.match || remaining > 0);
-        update({ report, state: fresh ? 'live' : 'waiting', count: ticks.length });
+        update({
+            report,
+            state: fresh ? 'live' : 'waiting',
+            count: ticks.length,
+            matchTick: fresh && report?.match ? { epoch: liveEpoch, validUntil } : undefined,
+        });
         clearTimeout(expiry);
         // A match applies to the next tick only. Never keep an entry visible
         // for the full feed timeout when that tick is delayed or missing.

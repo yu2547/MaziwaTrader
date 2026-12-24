@@ -17,6 +17,7 @@ import {
     TVolatilityMarket,
 } from './model';
 import useMarkets, { TMarketData } from './use-market';
+import type { TEntrySound } from './use-entry-sound';
 import './strategy-tester.scss';
 
 const INITIAL: TSettings = { stake: 200, gain: 162 };
@@ -24,6 +25,8 @@ const dollars = (cents: number) => '$' + (cents / 100).toFixed(2);
 const breakEven = ({ stake, gain }: TSettings) => ((100 * stake) / (stake + gain)).toFixed(2) + '%';
 const pct = (count: number, total: number) => ((100 * count) / total).toFixed(1) + '%';
 const paths = {
+    sound: 'M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14',
+    muted: 'M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5',
     ranking: 'M3 20v-8h6v8H3zm6 0V4h6v16H9zm6 0V9h6v11h-6z',
     target: 'M21 12a9 9 0 1 1-9-9m4 9a4 4 0 1 1-4-4m0 4L21 3m-5 0h5v5',
     up: 'M12 20V4m-7 7 7-7 7 7',
@@ -53,6 +56,31 @@ const Icon = ({ name }: { name: keyof typeof paths }) => (
         <path d={paths[name]} />
     </svg>
 );
+
+function SoundControl({ sound }: { sound: TEntrySound }) {
+    const enabled = sound.state === 'on';
+    const labels = {
+        on: localize('Sound on'),
+        off: localize('Sound off'),
+        loading: localize('Loading sound'),
+        failed: localize('Retry sound'),
+        blocked: localize('Enable sound'),
+        unavailable: localize('Sound unavailable'),
+    };
+    return (
+        <button
+            type='button'
+            className='st-sound'
+            onClick={sound.toggle}
+            aria-pressed={enabled}
+            disabled={sound.state === 'unavailable'}
+            title={localize('When all four checks pass, the chime rises for Even and falls for Odd.')}
+        >
+            <Icon name={enabled ? 'sound' : 'muted'} />
+            {labels[sound.state]}
+        </button>
+    );
+}
 
 function Settings({
     initial,
@@ -335,7 +363,7 @@ function MarketOverview({
     live: number;
 }) {
     return (
-        <div className='st-overview'>
+        <div className='st-overview' data-entry={entry?.side}>
             <section className='st-card st-history' aria-label={localize('Highest historical win rate')}>
                 <div className='st-overview-title'>
                     <Icon name='ranking' />
@@ -347,10 +375,16 @@ function MarketOverview({
                     <div className='st-wait'>{localize('Waiting for completed tests')}</div>
                 )}
             </section>
-            <section className='st-card st-entry' data-active={!!entry} aria-label={localize('Simulated entry')}>
+            <section className='st-card st-entry' aria-label={localize('Simulated entry')}>
                 <div className='st-overview-title'>
                     <Icon name='target' />
                     {localize('Simulated entry')}
+                    {entry && (
+                        <span className='st-passed'>
+                            <Icon name='check' />
+                            {localize('4/4 checks')}
+                        </span>
+                    )}
                     <span className='st-live' data-complete={live === markets.length}>
                         {live}/{markets.length} {localize('live')}
                     </span>
@@ -379,6 +413,7 @@ const MarketRows = memo(function MarketRows({
     market,
     rank,
     best,
+    entrySide,
     filter,
     settings,
     inspect,
@@ -387,6 +422,7 @@ const MarketRows = memo(function MarketRows({
     market: TMarketData;
     rank: number | null;
     best: TSide;
+    entrySide?: TSide;
     filter: TSideFilter;
     settings: TSettings;
     inspect: (symbol: string) => void;
@@ -410,13 +446,13 @@ const MarketRows = memo(function MarketRows({
         </th>
     );
     return (
-        <tbody data-leader={rank === 1}>
+        <tbody data-leader={rank === 1} data-entry={entrySide}>
             {report ? (
                 visible.map((side, row) => {
                     const outcome = report.results[side];
                     const { tests, rate, net } = metrics(outcome, settings);
                     return (
-                        <tr key={side} data-current={report.match === side}>
+                        <tr key={side} data-current={report.match === side} aria-current={entrySide === side}>
                             {row === 0 && heading}
                             <th scope='row'>
                                 <Side side={side} />
@@ -468,17 +504,25 @@ function Results({
     series,
     settings,
     inspect,
+    notify,
 }: {
     markets: TVolatilityMarket[];
     series: TMarketData[];
     settings: TSettings;
     inspect: (symbol: string) => void;
+    notify: TEntrySound['notify'];
 }) {
     const [filter, setFilter] = useState<TSideFilter>('Both');
     const { ranking, leader, entry, live } = rankMarkets(
         series.map(m => (m.state === 'live' ? m.report : null)),
         filter
     );
+    const tick = entry && series[entry.index].matchTick;
+    const symbol = entry && markets[entry.index].underlying_symbol;
+    const side = entry?.side;
+    useEffect(() => {
+        if (symbol && side && tick) notify(symbol, side, tick.epoch, tick.validUntil);
+    }, [notify, symbol, side, tick]);
     return (
         <>
             <MarketOverview markets={markets} leader={leader} entry={entry} live={live} />
@@ -551,6 +595,7 @@ function Results({
                                 market={series[i]}
                                 rank={tests ? position + 1 : null}
                                 best={side}
+                                entrySide={entry?.index === i ? entry.side : undefined}
                                 inspect={inspect}
                                 filter={filter}
                                 settings={settings}
@@ -576,7 +621,7 @@ const MarketDetails = memo(function MarketDetails({ market }: { market: TMarketD
     );
 });
 
-export default function StrategyTester() {
+export default function StrategyTester({ sound }: { sound: TEntrySound }) {
     const { feed, isConnected } = usePublicMarketFeed();
     const { markets, series } = useMarkets(feed, isConnected);
     const [symbol, setSymbol] = useState('1HZ10V');
@@ -610,6 +655,7 @@ export default function StrategyTester() {
                     <Icon name='clock' />
                     {localize('Up to {{count}} ticks per market', { count: HISTORY_SIZE.toLocaleString('en-US') })}
                 </span>
+                <SoundControl sound={sound} />
                 <button type='button' className='st-primary' onClick={() => setOpen(true)}>
                     <Icon name='settings' />
                     {localize('Test settings')}
@@ -621,7 +667,13 @@ export default function StrategyTester() {
                 </div>
             ) : (
                 <>
-                    <Results markets={markets} series={series} settings={settings} inspect={inspect} />
+                    <Results
+                        markets={markets}
+                        series={series}
+                        settings={settings}
+                        inspect={inspect}
+                        notify={sound.notify}
+                    />
                     <div className='st-detail-title' tabIndex={-1} ref={details}>
                         <h3>{localize('Market details')}</h3>
                         <label className='st-picker'>

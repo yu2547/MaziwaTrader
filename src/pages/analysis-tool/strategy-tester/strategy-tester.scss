@@ -123,6 +123,22 @@
         margin-bottom: 20px;
         flex-wrap: wrap;
     }
+    .st-sound {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-width: 132px;
+        color: var(--st-soft);
+        &[aria-pressed='true'] {
+            color: #1456bd;
+            border-color: #accbff;
+            background: #eaf2ff;
+        }
+        &:disabled {
+            cursor: default;
+        }
+    }
     .st-summary {
         margin-right: auto;
         h2 span {
@@ -425,13 +441,26 @@
         thead th {
             height: 40px;
         }
-        tr[data-current='true'] .st-side {
+        tr[data-current='true'][aria-current='false'] .st-side {
             outline: 2px solid var(--st-blue);
             outline-offset: 2px;
         }
         tbody[data-leader='true'] {
             background: var(--st-highlight);
             box-shadow: inset 4px 0 #4d92ff;
+        }
+        tbody[data-entry] {
+            th[scope='rowgroup'],
+            tr[aria-current='true'] {
+                background: var(--entry-bg);
+            }
+            th[scope='rowgroup'] {
+                box-shadow: inset 4px 0 var(--entry-color);
+            }
+            .st-market-name button {
+                color: var(--entry-color);
+                font-weight: 700;
+            }
         }
         tbody:last-child tr:last-child {
             border-bottom: 0;
@@ -548,13 +577,58 @@
             font-size: 13px;
         }
     }
-    .st-entry[data-active='true'] {
-        background: #f0fbf8;
-        border-color: #75cbb0;
+    [data-entry='Even'] {
+        --entry-bg: #e3faf2;
+        --entry-color: var(--st-even);
+    }
+    [data-entry='Odd'] {
+        --entry-bg: #fff0f2;
+        --entry-color: var(--st-odd);
+    }
+    .st-overview[data-entry] {
+        // Keep the matching market visible when the user is reading the details.
+        position: sticky;
+        top: 6px;
+        z-index: 2;
+    }
+    [data-entry] .st-entry {
+        background: var(--entry-bg);
+        border-color: var(--entry-color);
+        box-shadow:
+            inset 5px 0 var(--entry-color),
+            0 4px 16px #152b431c;
         .st-overview-title,
         .st-overview-title svg,
         .st-score-result b {
-            color: var(--st-even);
+            color: var(--entry-color);
+        }
+        .st-score-name strong {
+            font-weight: 750;
+        }
+        .st-side {
+            width: auto;
+            padding-inline: 12px;
+        }
+    }
+    [data-entry] .st-entry .st-side,
+    .st-results tr[aria-current='true'] .st-side {
+        color: white;
+        background: var(--entry-color);
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+    }
+    .st-passed {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        border-left: 1px solid currentColor;
+        padding-left: 8px;
+        font-size: 12px;
+        svg {
+            width: 15px;
+            height: 15px;
+            stroke-width: 3px;
         }
     }
     .st-ranking-info {
@@ -712,6 +786,13 @@
         }
     }
     @container (max-width: 1100px) {
+        .st-toolbar {
+            gap: 10px;
+            button {
+                font-size: 14px;
+                padding-inline: 14px;
+            }
+        }
         h3 {
             font-size: 17px;
         }
@@ -791,6 +872,11 @@
             .st-key i {
                 margin-left: 8px;
             }
+        }
+    }
+    @container (max-width: 900px) {
+        .st-history-size {
+            display: none;
         }
     }
     @container (max-width: 825px) {
