@@ -396,19 +396,6 @@
         }
     }
 
-    &__footer {
-        text-align: center;
-        padding: 24px;
-        border-top: 1px solid var(--border-normal);
-        margin-top: 16px;
-
-        p {
-            font-size: 1.3rem;
-            color: var(--text-less-prominent);
-            margin: 0;
-        }
-    }
-
     @keyframes spin {
         to {
             transform: rotate(360deg);

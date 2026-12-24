@@ -507,10 +507,6 @@ const FreeBots = observer(({ allowed_categories, bot_filter, subtitle, title }: 
                     </div>
                 ))}
             </div>
-
-            <div className='free-bots__footer'>
-                <p>All bots are provided for educational purposes. Always test with demo accounts first.</p>
-            </div>
         </div>
     );
 });
