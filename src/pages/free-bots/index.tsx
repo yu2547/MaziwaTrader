@@ -274,18 +274,6 @@ export const BOTS: Bot[] = [
         is_premium: true,
         rating: 5,
     },
-    {
-        id: 'maziwa-print-ai-2026',
-        name: 'Maziwa Print Ai Version 2026',
-        description:
-            'Trades Digit Over 1 on Volatility 75 (1s) for one tick. Adjust the first stake, Martingale settings, profit target and stop loss in Bot Builder.',
-        fileName: 'Maziwa_Print_Ai_Version_2026.xml',
-        category: 'Over/Under',
-        icon: '🤖',
-        is_premium: true,
-        duration: '1 tick',
-        contract: 'Digit Over 1',
-    },
 ];
 
 /**
