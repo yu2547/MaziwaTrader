@@ -24,7 +24,8 @@ const marketPrecision = (engine, api, symbol) => {
 
 // A tick is only a hint for one isolated proposal. It cannot release an
 // order, choose the real next stake, or supply a settlement result.
-export const sniperQuoteHint = (engine, contract, template, api) => {
+export const sniperQuoteHint = (engine, status, template, api) => {
+    const contract = status ?? {};
     const symbol = template.underlying_symbol ?? template.symbol;
     const market = contract.underlying_symbol ?? contract.underlying;
     if (!symbol || (market && market !== symbol) || Number(template.duration) !== 1 ||
@@ -34,13 +35,17 @@ export const sniperQuoteHint = (engine, contract, template, api) => {
     }
     const entry = Number(contract.entry_spot_time ?? contract.entry_tick_time);
     const exit = Number(contract.exit_spot_time ?? contract.exit_tick_time);
-    const expiry = Number(contract.date_expiry ?? exit);
+    // In the absence of an expiry status only the just-observed live tick
+    // is eligible. History must never substitute for the first live tick.
+    const firstTick = status === null ? engine.sniperPendingQuote.ticks[0] : null;
+    const expiry = Number(contract.date_expiry ?? firstTick?.epoch ?? exit);
     if (exit > 0 && exit !== expiry) return { source: 'time_mismatch' };
     const timed = Number.isSafeInteger(expiry) && expiry > 0;
     // An expiry and its tick can arrive in either order. Never take the
     // latest price from a different second, even on the same symbol.
     const match = tick => Number(tick.epoch) === expiry && positive(tick.quote);
     const live = timed && engine.sniperPendingQuote.ticks.find(item => item.symbol === symbol && match(item));
+    if (status === null && (!live || live !== firstTick)) return { source: 'missing_first_tick' };
     const cached = timed && !live && engine.$scope?.ticksService?.ticks?.get(symbol)?.slice(-4).find(match);
     const tick = live || cached;
     const spot = contract.exit_spot ?? contract.exit_tick ??

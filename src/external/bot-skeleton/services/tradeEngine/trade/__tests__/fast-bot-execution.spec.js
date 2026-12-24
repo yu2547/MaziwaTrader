@@ -244,18 +244,22 @@ describe('catalogue execution-only fast path', () => {
         workspace(sniperIds, [tradeType, ...extra], { getFieldValue: () => purchaseType, ...fields });
     const evenOddOptions = { symbol: '1HZ100V', contractTypes: ['DIGITEVEN', 'DIGITODD'] };
 
-    it.each([
-        ['1HZ100V', 'DIGITEVEN'],
-        ['1HZ75V', 'DIGITODD'],
-        ['R_75', 'DIGITEVEN'],
-        ['R_100', 'DIGITODD'],
-    ])('recognises SignalSniper on %s with %s without changing parameters', (symbol, purchaseType) => {
-        const selectedOptions = { ...evenOddOptions, symbol };
-        const tradeOptions = { ...trade, amount: 4, currency: 'USD' };
-        expect(getFastBotPurchaseType(sniperWorkspace(purchaseType), selectedOptions, tradeOptions)).toBe(purchaseType);
-        expect(tradeOptions).toEqual({ ...trade, amount: 4, currency: 'USD' });
-        expect(selectedOptions.contractTypes).toEqual(['DIGITEVEN', 'DIGITODD']);
-    });
+    const sniperMarkets = [
+        '1HZ10V', '1HZ15V', '1HZ25V', '1HZ30V', '1HZ50V', '1HZ75V', '1HZ90V', '1HZ100V',
+        'R_10', 'R_25', 'R_50', 'R_75', 'R_100', 'JD10', 'JD25', 'JD50', 'JD75', 'JD100',
+    ];
+    it.each(sniperMarkets.flatMap(symbol => [[symbol, 'DIGITEVEN'], [symbol, 'DIGITODD']]))(
+        'recognises SignalSniper on %s with %s without changing parameters', (symbol, purchaseType) => {
+            const selectedOptions = { ...evenOddOptions, symbol };
+            const tradeOptions = { ...trade, amount: 4, currency: 'USD' };
+            const ws = sniperWorkspace(purchaseType);
+            const fast = getFastBotPurchaseType(ws, selectedOptions, tradeOptions);
+            expect(fast).toBe(purchaseType);
+            expect(getSignalSniperSettlementDelay(ws, selectedOptions, fast)).toBe(symbol.startsWith('1HZ') ? 1100 : 2100);
+            expect(tradeOptions).toEqual({ ...trade, amount: 4, currency: 'USD' });
+            expect(selectedOptions.contractTypes).toEqual(['DIGITEVEN', 'DIGITODD']);
+        }
+    );
     it('accepts selected Even/Odd contracts but rejects a mismatched or changed contract type', () => {
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN'), { ...evenOddOptions, contractTypes: ['DIGITEVEN'] }, trade)).toBe('DIGITEVEN');
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITODD'), { ...evenOddOptions, contractTypes: ['DIGITEVEN'] }, trade)).toBeNull();
@@ -265,7 +269,12 @@ describe('catalogue execution-only fast path', () => {
     it('keeps SignalSniper longer durations, unsupported markets and changed entry conditions on the ordinary path', () => {
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN'), evenOddOptions, { ...trade, duration: 2 })).toBeNull();
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN'), evenOddOptions, { ...trade, basis: 'payout' })).toBeNull();
-        expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN'), { ...evenOddOptions, symbol: 'JD75' }, trade)).toBeNull();
+        for (const symbol of ['JD', 'JD99', 'JD75extra', 'BOOM1000']) {
+            expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN'), { ...evenOddOptions, symbol }, trade)).toBeNull();
+        }
+        const jump = { ...evenOddOptions, symbol: 'JD75' };
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN'), jump, { ...trade, duration: 2 })).toBeNull();
+        expect(getFastBotPurchaseType(sniperWorkspace('DIGITODD', [{ type: 'tick_analysis' }]), jump, trade)).toBeNull();
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [{ type: 'tick_analysis' }]), evenOddOptions, trade)).toBeNull();
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [{ type: 'purchase', id: 'other-buy' }]), evenOddOptions, trade)).toBeNull();
         expect(getFastBotPurchaseType(sniperWorkspace('DIGITEVEN', [], evenOddType, { getNextBlock: () => ({ type: 'notify' }) }), evenOddOptions, trade)).toBeNull();

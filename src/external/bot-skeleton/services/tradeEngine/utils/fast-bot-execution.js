@@ -16,6 +16,16 @@ const catalogue_entries = new Map([
 
 const enabled = block => block && block.disabled !== true && block.isEnabled?.() !== false;
 
+// These are fallback read delays, not durations or minimum purchase intervals.
+// Use the same set of markets for the ready quote and settlement paths.
+const SIGNAL_SNIPER_SETTLEMENT_1S_MS = 1100;
+const SIGNAL_SNIPER_SETTLEMENT_2S_MS = 2100;
+const sniperMarketDelay = symbol => {
+    if (/^1HZ\d+V$/.test(symbol)) return SIGNAL_SNIPER_SETTLEMENT_1S_MS;
+    if (/^(?:R_\d+|JD(?:10|25|50|75|100))$/.test(symbol)) return SIGNAL_SNIPER_SETTLEMENT_2S_MS;
+    return null;
+};
+
 /**
  * The catalogue SignalSniper has one unconditional purchase. Its Even/Odd
  * contract selector is the source of truth, including after market option
@@ -92,7 +102,7 @@ export const getFastBotPurchaseType = (workspace, options, trade_options) => {
         const trade_types = blocks.filter(block => block.type === 'trade_definition_tradetype' && enabled(block));
         if (trade_types.length !== 1 || trade_types[0].id !== 'ss_tradetype' ||
             trade_types[0].getFieldValue?.('TRADETYPE_LIST') !== 'evenodd' ||
-            !/^(?:1HZ\d+V|R_\d+)$/.test(symbol) || !['DIGITEVEN', 'DIGITODD'].includes(purchase_type) ||
+            !sniperMarketDelay(symbol) || !['DIGITEVEN', 'DIGITODD'].includes(purchase_type) ||
             trade_options.barrierOffset != null || trade_options.secondBarrierOffset != null ||
             trade_options.prediction != null) return null;
     } else if (!/^1HZ\d+V$/.test(symbol) || purchase_type !== 'DIGITOVER') {
@@ -112,8 +122,6 @@ export const getFastBotPurchaseType = (workspace, options, trade_options) => {
  * settlement, then let the existing stream and watchdog handle everything.
  * The read cannot buy, sell, or assume an outcome.
  */
-const SIGNAL_SNIPER_SETTLEMENT_1S_MS = 1100;
-const SIGNAL_SNIPER_SETTLEMENT_2S_MS = 2100;
 const SIGNAL_SNIPER_EXPIRY_CHECK_MS = 950;
 const SETTLEMENT_RECHECK_MS = 650;
 
@@ -121,10 +129,7 @@ export const getSignalSniperSettlementDelay = (workspace, options, fast_purchase
     if (!['DIGITEVEN', 'DIGITODD'].includes(fast_purchase_type)) return null;
     const roots = (workspace?.getAllBlocks?.() ?? []).filter(block => block.type === 'trade_definition' && enabled(block));
     if (roots.length !== 1 || roots[0].id !== 'ss_trade_root') return null;
-    const symbol = options?.symbol ?? '';
-    if (/^1HZ\d+V$/.test(symbol)) return SIGNAL_SNIPER_SETTLEMENT_1S_MS;
-    if (/^R_\d+$/.test(symbol)) return SIGNAL_SNIPER_SETTLEMENT_2S_MS;
-    return null;
+    return sniperMarketDelay(options?.symbol);
 };
 
 /**

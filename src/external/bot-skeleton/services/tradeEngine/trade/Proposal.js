@@ -107,7 +107,23 @@ export default Engine =>
             if (!Number.isSafeInteger(epoch) || epoch <= 0) return;
             pending.ticks.unshift({ symbol: tick.symbol, epoch, quote: tick.quote, pip_size: tick.pip_size });
             if (pending.ticks.length > 4) pending.ticks.pop();
-            if (pending.expired && epoch === pending.expiry) this.prepareExpiredQuote(pending.expired);
+            if (pending.expired) {
+                if (epoch === pending.expiry) this.prepareExpiredQuote(pending.expired);
+                return;
+            }
+            // The live feed can beat the contract update. Use at most the
+            // first new tick after the broker's start to prepare a price.
+            // A missing or late tick leaves the normal expiry path in place.
+            if (!pending.start || epoch <= pending.start) return;
+            const gap = epoch - pending.start;
+            pending.start = null;
+            if (gap > (tick.symbol.startsWith('1HZ') ? 1 : 2) || !warmEligible(this) ||
+                sniperReadWait(pending.api)) return;
+            const hint = sniperQuoteHint(this, null, template, api_base);
+            if (!hint.plan) return;
+            recordSignalSniperSettlement('quote_hint', pending.contract, { source: 'first_tick' });
+            this.sniperPendingQuote = null;
+            this.prepareNextStakeQuotes(hint.plan);
         }
 
         prepareExpiredQuote(contract) {
@@ -233,7 +249,7 @@ export default Engine =>
             return true;
         }
 
-        renewProposalsOnPurchase() {
+        renewProposalsOnPurchase(buy) {
             this.data.proposals = [];
             this.store.dispatch(clearProposals());
             if (this.contractId && isSignalSniperFastExecution(this) && !isSlowExecution()) {
@@ -249,8 +265,11 @@ export default Engine =>
                 try {
                     if (this.sniperSettlement && warmEligible(this)) {
                         this.sniperInitialStake ??= Number(this.proposal_templates[0].amount);
+                        const start = Number(buy?.start_time ?? buy?.purchase_time);
                         this.sniperPendingQuote = {
                             contract: String(this.contractId), api: api_base.api, account: accountKey(), ticks: [],
+                            start: Number.isSafeInteger(start) && start > 0 && this.expectedContractId(buy?.contract_id)
+                                ? start : null,
                         };
                     } else {
                         this.prepareNextStakeQuotes();

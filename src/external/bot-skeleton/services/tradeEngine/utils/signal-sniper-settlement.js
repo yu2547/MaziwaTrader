@@ -6,15 +6,19 @@ const connections = new WeakMap();
 const WINDOW_MS = 60000;
 const MAX_STATUS_REQUESTS = 28;
 const STREAM_GRACE_MS = 180;
-const ONE_SECOND_SALE_GRACE_MS = 80;
+const TIMED_SALE_GRACE_MS = 80;
+const MAX_POST_EXPIRY_SILENCE_MS = 2500;
 const READ_TIMEOUT_MS = 4500;
+const MIN_FIRST_REPLY_MS = 1000;
 const MAX_LEAD_MS = 200;
 const EARLY_MISS_COOLDOWN_MS = 30000;
 const EARLY_CHECK = 'expiry_confirmation';
 
 const connectionState = api => {
     if (!connections.has(api)) {
-        connections.set(api, { times: [], backoffUntil: 0, streamMissed: false, timing: null, earlyBlockedUntil: 0 });
+        connections.set(api, {
+            times: [], backoffUntil: 0, streamMissed: false, timing: null, earlyBlockedUntil: 0, retryBlockedUntil: 0,
+        });
     }
     return connections.get(api);
 };
@@ -56,7 +60,9 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
     let warned = false;
     let deadline;
     let expiry;
-    let saleEpoch;
+    let expiredAt;
+    let saleInterval;
+    let saleDelay;
     let sentAt;
     const active = () => !stopped && !engine.is_contract_watchdog_cancelled && !engine.$scope?.stopped &&
         !session.is_stopping && engine.expectedContractId(contractId);
@@ -71,16 +77,30 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
     // with broker seconds, measuring round trips on the monotonic clock.
     // The estimate can move a status read, never a purchase or a result.
     const onStatus = (contract, source) => {
-        if (!oneSecond || engine.tradeOptions?.duration_unit !== 't' || Number(engine.tradeOptions.duration) !== 1 ||
+        // The caller already restricts the watch to the original SignalSniper
+        // purchase. Plain Volatility and Jump also have one-tick expiries.
+        if (!symbol || engine.tradeOptions?.duration_unit !== 't' || Number(engine.tradeOptions.duration) !== 1 ||
             !active() || socket !== session.api || !socket ||
             !engine.expectedContractId(contract.contract_id)) return;
+        const market = contract.underlying_symbol ?? contract.underlying;
+        if (market && market !== symbol) return;
         const state = connectionState(socket);
         const now = performance.now();
         if (contract.is_sold) {
-            if (!expiry || !reading || !['socket_lookup_reply', 'lookup_promise'].includes(source)) return;
+            // After a retry a late reply may belong to the first read.
+            // It can settle the trade, but cannot give us a reliable duration.
+            if (!expiry || !reading || generation !== 1 ||
+                !['socket_lookup_reply', 'lookup_promise'].includes(source)) return;
             const elapsed = now - sentAt;
-            if (saleEpoch === expiry + 1 && elapsed > 0 && elapsed < 1000) {
-                state.timing = { symbol, at: now, lead: Math.min(MAX_LEAD_MS, Math.floor(elapsed / 2)) };
+            if (saleInterval && elapsed > 0 && elapsed < MIN_FIRST_REPLY_MS) {
+                // A slow reply includes queueing. Using it alone can move the
+                // next read before settlement and disable early checks for 30 s.
+                // Keep only confirmed round trips in the existing request window.
+                const recent = state.timing?.symbol === symbol && state.timing.interval === saleInterval
+                    ? state.timing.samples.filter(sample => now - sample.at < WINDOW_MS)
+                    : [];
+                recent.push({ at: now, elapsed, saleDelay });
+                state.timing = { symbol, interval: saleInterval, samples: recent };
             }
             return;
         }
@@ -88,20 +108,33 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
         const entry = Number(contract.entry_spot_time ?? contract.entry_tick_time);
         const exit = Number(contract.exit_spot_time ?? contract.exit_tick_time);
         const epoch = Number(contract.date_expiry ?? exit);
-        const market = contract.underlying_symbol ?? contract.underlying;
-        if (!Number.isSafeInteger(epoch) || epoch <= 0 || (market && market !== symbol) ||
+        if (!Number.isSafeInteger(epoch) || epoch <= 0 ||
             (entry > 0 && entry !== epoch) || (exit > 0 && exit !== epoch)) return;
         expiry = epoch;
+        expiredAt = now;
+        // The longer silence allowance includes waiting for a slower market
+        // tick. Once Deriv reports expiry, that part of the wait is over.
+        if (now + MAX_POST_EXPIRY_SILENCE_MS < deadline) {
+            deadline = now + MAX_POST_EXPIRY_SILENCE_MS;
+            resumeWatchdog();
+        }
         // Leave functioning streams alone. On a silent stream, shift the
         // usual sell lookup forward by at most one estimated network leg.
         const timing = state.timing;
         if (subscribed || !state.streamMissed || timing?.symbol !== symbol ||
-            now - timing.at >= WINDOW_MS || now < state.earlyBlockedUntil || failures) return;
-        const delay = 1000 - timing.lead;
+            now < state.earlyBlockedUntil || failures) return;
+        const samples = timing.samples.filter(sample => now - sample.at < WINDOW_MS);
+        if (!samples.length) return;
+        const fastest = Math.min(...samples.map(sample => sample.elapsed));
+        // When sell notifications regularly lag their broker epoch, reduce
+        // the lead. A premature open reply would cost a second request.
+        const lead = Math.min(MAX_LEAD_MS, Math.floor(fastest / 2));
+        const recentDelay = Math.min(...samples.slice(-3).map(sample => sample.saleDelay));
+        const delay = timing.interval - Math.max(0, lead - recentDelay);
         if (now + delay < deadline) schedule(delay, EARLY_CHECK);
     };
 
-    const failed = (error, state) => {
+    const failed = (error, state, stale = false) => {
         const cause = error?.error ?? error;
         const limited = cause?.code === 'RateLimit' || /rate.limit/i.test(cause?.message ?? '');
         if (limited) {
@@ -112,6 +145,9 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
             state.backoffUntil = Math.max(state.backoffUntil, performance.now() + wait);
             record('status_rate_limit', { wait: Math.ceil(wait) });
         }
+        // A late refusal can still change the socket's request budget.
+        // It cannot replace the newer lookup's timer or update its result.
+        if (stale) return;
         if (!warned) {
             warned = true;
             warn(contractId, limited);
@@ -146,6 +182,13 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
             reason = 'reconnect';
         }
         const state = connectionState(socket);
+        if (reason === 'expiry_timeout') {
+            // A persistently slow socket must not incur an extra fast retry
+            // on every contract. The standard recovery path remains available.
+            state.retryBlockedUntil = performance.now() + EARLY_MISS_COOLDOWN_MS;
+            state.earlyBlockedUntil = state.retryBlockedUntil;
+            reason = 'read_timeout';
+        }
         const early = reason === EARLY_CHECK;
         const optional = early || reason === 'sell_without_result';
         const wait = Math.max(waitForSlot(state), sniperReadWait(socket, !optional),
@@ -167,24 +210,39 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
         if (subscribed) state.streamMissed = true;
         reading = true;
         const ticket = ++generation;
+        const requestSocket = socket;
         sentAt = performance.now();
         state.times.push(sentAt);
         record('lookup_requested', { reason, requests: noteSniperCall(socket) });
-        schedule(READ_TIMEOUT_MS, 'read_timeout');
+        // Only a validated one-tick expiry can shorten the first timeout.
+        // Keep the normal watchdog deadline, giving a late lookup at least
+        // one second to answer. Any further reads keep the full timeout.
+        if (expiry && ticket === 1 && sentAt >= state.retryBlockedUntil) {
+            schedule(Math.max(MIN_FIRST_REPLY_MS, deadline - sentAt), 'expiry_timeout');
+        } else {
+            schedule(READ_TIMEOUT_MS, 'read_timeout');
+        }
         let response;
         try {
-            response = await socket.send({ proposal_open_contract: 1, contract_id: contractId });
+            response = await requestSocket.send({ proposal_open_contract: 1, contract_id: contractId });
             if (response?.error) throw response;
         } catch (error) {
-            if (!active() || generation !== ticket || socket !== session.api) return;
+            if (!active() || socket !== session.api || socket !== requestSocket) return;
+            if (generation !== ticket) {
+                failed(error, state, true);
+                return;
+            }
             if (early) state.earlyBlockedUntil = performance.now() + EARLY_MISS_COOLDOWN_MS;
             failed(error, state);
             reading = false;
             schedule(Math.max(Math.min(6000, failures * 1000), waitForSlot(state)), 'read_error');
             return;
         }
-        if (!active() || generation !== ticket || socket !== session.api) return;
+        // A late first lookup on the same socket may still be the first
+        // complete sold status. Only the current read can reschedule checks.
+        if (!active() || socket !== session.api || socket !== requestSocket) return;
         accept(response, 'lookup_promise');
+        if (generation !== ticket) return;
         reading = false;
         if (!active()) return;
         if (early) {
@@ -240,7 +298,9 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
         release(socket, subscriptionId);
         subscriptionId = null;
         expiry = undefined;
-        saleEpoch = undefined;
+        expiredAt = undefined;
+        saleInterval = undefined;
+        saleDelay = undefined;
         reading = false;
     };
 
@@ -250,12 +310,20 @@ export const createSignalSniperSettlementWatch = (engine, session, observe, warn
         onSell(id, epoch) {
             if (sawSell || !active() || !engine.expectedContractId(id)) return;
             sawSell = true;
-            saleEpoch = Number(epoch);
-            const nextSecond = expiry && saleEpoch === expiry + 1;
-            if (expiry && socket && !nextSecond) connectionState(socket).timing = null;
+            if (expiry && socket && socket === session.api) {
+                // The gap between expiry and sale is measured independently
+                // of tick frequency. Never assume that a tick equals a second.
+                const gap = Number(epoch) - expiry;
+                if (gap === 1 || (!oneSecond && gap === 2)) {
+                    saleInterval = gap * 1000;
+                    saleDelay = Math.max(0, Math.floor(performance.now() - expiredAt - saleInterval));
+                } else {
+                    connectionState(socket).timing = null;
+                }
+            }
             // Give a prompt pushed result time to cancel the first lookup.
             // A read already in transit owns recovery until it responds.
-            const grace = nextSecond ? ONE_SECOND_SALE_GRACE_MS : STREAM_GRACE_MS;
+            const grace = saleInterval ? TIMED_SALE_GRACE_MS : STREAM_GRACE_MS;
             if (!reading) schedule(subscribed ? grace : 0, 'sell_without_result');
         },
         reconnect() {

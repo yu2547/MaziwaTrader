@@ -195,6 +195,75 @@ const expired = { contract_id: 42, is_expired: 1, is_sold: 0, exit_spot: '12.30'
 const expiryOnly = { ...expired, exit_spot: null, date_expiry: 17, underlying_symbol: '1HZ25V' };
 const marketTick = { symbol: '1HZ25V', epoch: 17, quote: 12.3, pip_size: 2 };
 
+test('one fresh post-purchase tick can price the next stake but cannot start another contract', async () => {
+    for (const [symbol, start] of [['1HZ25V', 16], ['R_75', 15], ['JD10', 16], ['JD100', 15]]) {
+        for (const side of ['DIGITEVEN', 'DIGITODD']) {
+            const { engine, calls, template, finish } = prepare(side);
+            template.underlying_symbol = symbol;
+            engine.early_settlement_delay = symbol.startsWith('1HZ') ? 1100 : 2100;
+            engine.renewProposalsOnPurchase({ contract_id: '42', start_time: String(start) });
+            engine.observeSniperQuoteTick({ ...marketTick, symbol, epoch: start });
+            engine.observeSniperQuoteTick({ ...marketTick, symbol: 'R_10' });
+            expect(calls.length).toBe(0);
+            engine.observeSniperQuoteTick({ ...marketTick, symbol });
+            const amount = side === 'DIGITEVEN' ? 100 : 200;
+            expect(calls.map(r => [r.proposal, r.buy, r.amount, r.duration, r.duration_unit, r.underlying_symbol, r.contract_type]))
+                .toEqual([[1, undefined, amount, 1, 't', symbol, side]]);
+            engine.observeSniperQuoteTick({ ...marketTick, symbol });
+            engine.prepareExpiredQuote(expired);
+            await Promise.resolve();
+            expect(calls.length).toBe(1);
+            expect(engine.contractId).toBe(42);
+            expect(engine.data.proposals).toEqual([]);
+            finish(amount);
+            expect(engine.useNextStakeQuote()).toBe(true);
+            expect(engine.useNextStakeQuote()).toBe(false);
+        }
+    }
+});
+
+test('an unverified start, a missed first tick or a changed contract leaves expiry pricing available', () => {
+    for (const buy of [
+        { contract_id: 43, start_time: 16 }, { contract_id: 42, start_time: 15 },
+        { contract_id: 42, start_time: 'invalid' }, { contract_id: 42, start_time: 18 },
+    ]) {
+        const { engine, calls } = prepare();
+        engine.renewProposalsOnPurchase(buy);
+        engine.observeSniperQuoteTick(marketTick);
+        expect(calls.length).toBe(0);
+        engine.prepareExpiredQuote(expired);
+        expect(calls.length).toBe(1);
+    }
+});
+
+test('first-tick pricing respects the shared request budget and can fall back to expiry', () => {
+    jest.useFakeTimers();
+    try {
+        const { engine, calls } = prepare();
+        for (let i = 0; i < 74; i++) noteSniperCall(api_base.api);
+        jest.advanceTimersByTime(59900);
+        engine.renewProposalsOnPurchase({ contract_id: 42, start_time: 16 });
+        engine.observeSniperQuoteTick(marketTick);
+        expect(calls.length).toBe(0);
+        jest.advanceTimersByTime(100);
+        engine.prepareExpiredQuote(expired);
+        expect(calls.map(r => r.amount)).toEqual([100]);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
+test('an incorrect first-tick hint cannot override the settled strategy amount', async () => {
+    const { engine, calls, finish } = prepare();
+    engine.renewProposalsOnPurchase({ contract_id: 42, purchase_time: 16 });
+    engine.observeSniperQuoteTick(marketTick);
+    await Promise.resolve();
+    expect(calls.map(r => r.amount)).toEqual([100]);
+    finish(200);
+    expect(engine.useNextStakeQuote()).toBe(false);
+    expect(engine.data.proposals).toEqual([]);
+});
+
 test('the exact market tick can arrive before or after expiry and prepares at most one price', async () => {
     for (const tickFirst of [true, false]) {
         for (const side of ['DIGITEVEN', 'DIGITODD']) {

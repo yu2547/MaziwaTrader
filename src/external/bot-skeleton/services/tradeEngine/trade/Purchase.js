@@ -78,7 +78,7 @@ export default Engine =>
                 this.startContractWatchdog();
 
                 if (this.is_proposal_subscription_required) {
-                    this.renewProposalsOnPurchase();
+                    this.renewProposalsOnPurchase(this.sniperSettlement ? buy : undefined);
                 }
 
                 this.delay_index = 0;
